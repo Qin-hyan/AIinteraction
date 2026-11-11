@@ -228,7 +228,7 @@
 | | **Week 06** | **让语音任务可以澄清与停止** | 🟢 核心开发完成（分支 `feature/week06-voice-task-context`，HEAD `66ecbb6` + 文档收尾，voice server **99/99**、全量 **250 passed + 6 subtests**）；✅ 实机取消/反馈停止复测（generation 5→6，取消→反馈停止 **79 ms**）；✅ 此前实机取消联动（7→8）；⏳ 中文 ASR 内容验收待补；⛔ NL→JSON 缺失，完整语音任务链路待验收 |
 | 单元3 | **Week 07** | **按需获取一张环境图像** | ✅ 已由 PR #8 合并至 `origin/main` `333a697`；按需抓拍、四态反馈、画面可用性、最少保留已实机验收；真实取帧失败 `failed` 样例待补 |
 | | **Week 08** | **把视觉推理结果变成可理解反馈** | ✅ 已收尾（分支 `feature/week08-vision-feedback`；功能/固件提交 `861ae64`，文档收尾提交见 `git log -1`；已推送，**未合并 main**）；真实 DBCNN 推理 + 结构化拒识 + 重采/人工纠正 + Dashboard 中文化面板，W8-4/W8-5 已实机验收；阈值校准等列为后续补验 |
-| | Week 09 | 用视觉事件触发一次主动询问 | ⏳ 未开始 |
+| | **Week 09** | **用视觉事件触发一次主动询问** | 🟢 **开发完成**（分支 `feature/week09-proactive-vision-event`，HEAD `35f3718`；已推送 `origin`，**未合并 main**）；事件层 + 服务 API + Dashboard 主动询问面板已实现；视觉全套 **137 passed, 1 skipped**、Dashboard **7 passed**；构建与 COM10 烧录通过；⏳ 人工体验验收、首轮完整任务测试待完成（见 `docs/course-progress/HUMAN_VERIFICATION.md`） |
 | 单元4 | Week 10-12 | 多源上下文与状态推断 | ⏳ 未开始 |
 | 单元5 | Week 13-15 | 边云协作与韧性通信 | ⏳ 未开始 |
 | 单元6 | Week 16-18 | 体验检验、改进与结课交付 | ⏳ 未开始 |
