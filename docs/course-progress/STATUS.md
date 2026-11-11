@@ -269,3 +269,88 @@ origin/main 0f154ae  ← 含 PR #8 (W07)、PR #9 (W08 vision)
 
 **Agent 侧仍无法读取百分比 → 一律记 `UNKNOWN`**，不编造、不用检查点摘要冒充原生压缩。
 原生自动压缩由 DSH 内部按 `contextPressure` 触发；`/compact` 为**用户**在聊天框使用的手动命令，不是 Agent 工具。
+
+---
+
+## 10. 暂停与恢复（2026-11-11 设置）
+
+**暂停原因**：计划调整。**不是取消、不是重新初始化。**
+**暂停期**：2026-11-12 00:00 → 2026-11-27 24:00（Asia/Shanghai），期间**不做任何课程研发**。
+**恢复时刻**：**2026-11-28 00:00（Asia/Shanghai）**。
+
+### 10.1 为什么用「停放 Cron」而不是「暂停」
+
+已核实 DSH 的 `dsh-schedule` **不支持暂停周期任务**（包文档明确：pause / execution status 不在支持范围，管理操作仅限 active 任务）。
+用户要求「不删除任务、不建重复任务、保留配置」，因此唯一安全替代是：
+**用 `schedule_update` 原地把 Cron 改到一个 11/28 之前绝不会触发的日期上**（停放），
+任务 ID / 标题 / 提示词 / 时区全部保持不变；恢复时再原地改回原 Cron。
+
+> 注意：停放会改 Cron 表达式本身。**原始 Cron 已记录在下方表中，恢复必须按原值精确还原。**
+
+### 10.2 三个周期任务：停放状态与原始值
+
+| 任务 | 任务 ID | 原 Cron（恢复目标） | 停放 Cron（当前） | 停放后首次触发 |
+|---|---|---|---|---|
+| 启动课程研发工作窗口 | `schedule-bfcb1271-99aa-414b-a8a1-0c356c44df52` | `0 0 * * *` | `0 0 1 12 *` | 2026-12-01 00:00 +08 |
+| 保存检查点并停止研发窗口 | `schedule-4dd4c564-4b2d-4935-85a1-de1d5849fdf6` | `0 8 * * *` | `0 8 1 12 *` | 2026-12-01 08:00 +08 |
+| 汇总人工核验待办提醒 | `schedule-2e094237-612a-4356-a5cd-ec3dcf9583b8` | `0 9 * * *` | `0 9 1 12 *` | 2026-12-01 09:00 +08 |
+
+- 时区全部 `Asia/Shanghai`（未变）。
+- 三个任务**均未删除**，提示词原文未变。
+- 停放值只把「日 + 月」限定为 12 月 1 日，保留了各自的小时/分钟语义；**11/12–11/27 不会触发**。
+- 失败安全方向：即使恢复任务失败，最早也只会在 12-01 触发，不会在暂停期误跑。
+
+### 10.3 DSH 一次性恢复任务（独立于三个周期任务）
+
+| 项 | 值 |
+|---|---|
+| 任务 ID | `schedule-b31bac4a-d98f-45f2-bb8c-3f843d2456f8` |
+| 标题 | `AIinteraction-Course-Resume-20261128` |
+| 类型 | `at`（一次性） |
+| 执行时刻 | `2026-11-27T16:00:00Z` = **2026-11-28 00:00 +08** |
+| 冷 Session | **使用**：`dsh-schedule` 到期会恢复冷 Session 再投递（Host 进程须在运行） |
+
+该任务是**独立任务**，不在三个周期任务之列，**不会被周期任务的停放操作一并禁用**。
+恢复消息内容：恢复三个周期任务原 Cron → 检查/恢复 Course Goal 并 re-arm → 验证 round-driver 可续轮 → **强制重审 W10 基线** → 确认窗口恢复后继续 W10。
+
+### 10.4 Windows 自动启动任务：暂停与一次性恢复
+
+| 任务 | 状态（现在） | 说明 |
+|---|---|---|
+| `DSH-CourseAgent-EnsureRunning` | **Disabled** | 触发器 2 个、脚本、日志全部保留；仅禁用，未删除 |
+| `DSH-CourseAgent-Resume-20261128` | **Ready** | 一次性，`NextRun=2026-11-27 23:55` 本地；`Limited` + `Interactive` |
+
+恢复脚本：`%LOCALAPPDATA%\DSH-Autostart\resume-dsh.ps1`（本次新增，机器本地、不入库）
+行为：① `Enable-ScheduledTask DSH-CourseAgent-EnsureRunning` → ② 调用已验证的 `ensure-dsh.ps1`（DSH 已在运行则不重复启动）→ ③ 复查根进程并记录结果。
+`StartWhenAvailable=True`：若 23:55 未登录/关机，会在下次可用时补跑。
+
+**已实测**（2026-11-11 14:57–14:58）：脚本把 `Disabled` 改回 `Ready`、调用 `ensure-dsh` 得到 `SKIP`（pid=57400）、退出码 0、进程数 10→10 无重复；测试后已重新 `Disable` 回暂停态。
+
+> 两个恢复任务无冲突：DSH 任务作用于 DSH 调度域，Windows 任务作用于 Windows 计划任务域，互不引用、互不禁用。
+
+### 10.5 暂停期工程保护（硬性）
+
+暂停期**禁止**：主动研发 W10 及后续、跑全量测试、烧录、改当前分支、建新周分支、push、建 PR、merge、
+改 Profile 全局压缩配置、删进度文件、清人工核验队列。
+
+### 10.6 暂停前检查点（2026-11-11 14:5x 实测）
+
+| 项 | 值 |
+|---|---|
+| 仓库 | `D:\AIinteraction` |
+| 分支 | `feature/week10-multisource-observation` |
+| HEAD | `bdb8379`（`docs(week10): log observation-layer test evidence and known flaky case`） |
+| 相对 `d59d5e7` 提交数 | **7** |
+| 祖先关系 | `d59d5e7` 是 HEAD 的祖先（merge-base 验证通过） |
+| 工作区 | **CLEAN**（无未提交改动） |
+| W10 文件 | `service/observations.py`、`service/test_observations.py`、`weeks/week10/STATE.md` 均在 |
+| 长期 Goal | 当前**不存在**活动 goal（本轮未创建）；恢复任务会按需创建或恢复 |
+
+### 10.7 2026-11-28 恢复流程（必须按序）
+
+1. Windows 23:55 一次性任务 → 启用每日自启动 → 必要时拉起 DSH。若失败：查 `%LOCALAPPDATA%\DSH-Autostart\logs\ensure-dsh.log`，**不得伪称恢复成功**。
+2. DSH 00:00 一次性任务 → 把三个周期任务 Cron 改回 §10.2 原值 → 恢复/arm Course Goal → 验证 round-driver。
+3. **强制重审 W10 基线**：分支、HEAD、工作区、相对 `d59d5e7` 的提交、暂停期是否有外部变化、父子关系（`merge-base`）。
+4. 核对本文件 §10.6 与真实 Git 是否一致；不一致先分析差异再继续。
+5. 按 W10 接续顺序继续：多源观测状态页 → API → 固件 replay 标记 → 来源展示 → 真机复验 → 剩余官方要求。
+6. 禁止重建 W10 分支、回退 `d59d5e7`、覆盖提交、清理归属不明修改；历史测试不得说成本次重测。
