@@ -88,6 +88,17 @@ origin/main 0f154ae  ← 含 PR #8 (W07)、PR #9 (W08 vision)
 | `weeks/week09/STATE.md` 顶部写「未开始」 | 该文件已正确写「功能实现与自动化/技术冒烟完成；人工体验验收未完成」 | **无需修改** |
 | 状态矛盾在 `weeks/week09/STATE.md` | 真正残留的错误在 **`PROJECT_STATE.md:231`**（写 W09「⏳ 未开始」） | 已在本次初始化修正 |
 
+### 3.2b 本次初始化提交
+
+| 项 | 值 |
+|---|---|
+| 分支 | `feature/week10-multisource-observation`（本地新建） |
+| 父分支（已用 merge-base 验证） | `feature/voice-health-command` @ `d59d5e7` |
+| 首个提交 | `d4c42c2` — `docs(week10): establish long-run course progress tracking` |
+| 提交内容 | 新增 `docs/course-progress/STATUS.md`、`HUMAN_VERIFICATION.md`；修正 `PROJECT_STATE.md` 中 W09 错误状态 |
+| 远程 | **未推送**（等待用户授权） |
+| 安全门禁 | 已对暂存差异做密钥/凭据/私网 IP/误跟踪文件扫描，无命中 |
+
 ### 3.3 未合并/待授权分支
 
 | 分支 | HEAD | 状态 |
