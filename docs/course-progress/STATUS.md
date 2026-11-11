@@ -55,11 +55,42 @@
 > 完整性：初始化前已检查——`schedule_list` 为空，Windows 计划任务中无 `AIinteraction`/`dsh`/`week` 相关条目，**不存在重复任务**。
 > 三个任务均为新建；如后续需调整，用 `schedule_update` 原地修改，不得重复创建。
 
-### 时区提示（重要）
+### 时区（已按用户决策修正）
 
-用户指定 `Asia/Seoul`(UTC+9)。本机/浏览器为 `Asia/Shanghai`(UTC+8)。
-故实际本地时间为 **23:00 启动 → 07:00 停止 → 08:00 提醒**，比 00:00/08:00 早 1 小时。
-若本意是本地 00:00–08:00，应把时区改为 `Asia/Shanghai`。**已按用户原文 Asia/Seoul 实施**，待用户确认。
+用户决策（2026-11-11）：三个任务统一改为 `Asia/Shanghai`(UTC+8)，实现**本地** 00:00 启动 / 08:00 停止 / 09:00 提醒。
+已用 `schedule_update` **原地修改**，任务 ID 未变、**未新建重复任务**。更正后 `scheduledAt`：
+启动 `16:00Z`（= 次日 00:00 +08）、停止 `00:00Z`、提醒 `01:00Z`。
+
+---
+
+## 2b. DSH 自动启动（Windows 计划任务，已授权并实测）
+
+| 项 | 值 |
+|---|---|
+| 任务名 | `DSH-CourseAgent-EnsureRunning`（根路径 `\`） |
+| 触发器 | ① 当前用户登录时 ② 每日 23:55（本地时间） |
+| 启动命令 | `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\Users\Qin\AppData\Local\DSH-Autostart\ensure-dsh.ps1"` |
+| 运行权限 | 当前用户 `Qin`，`LogonType=Interactive`（仅登录时运行），`RunLevel=Limited`（**不提权、不申请管理员**） |
+| 目标程序 | `D:\deepseek\DeepSeek Harness.exe`，**无参数** —— 由运行中进程树实测确认，非猜测 |
+| 防重复 | 脚本先判定「DSH 根进程」（命令行既不含 `--type=` 也不含 `.js`）；已在运行则记 `SKIP` 并退出 0 |
+| 日志 | `%LOCALAPPDATA%\DSH-Autostart\logs\ensure-dsh.log`（时间 / 动作 / 失败原因） |
+| 其他 | `MultipleInstances=IgnoreNew`、`ExecutionTimeLimit=PT5M`、`StartWhenAvailable=True`；不保存账户密码、不改注册表、不改系统服务 |
+
+**启用 / 禁用 / 删除**
+
+```powershell
+Enable-ScheduledTask     -TaskName 'DSH-CourseAgent-EnsureRunning'
+Disable-ScheduledTask    -TaskName 'DSH-CourseAgent-EnsureRunning'
+Unregister-ScheduledTask -TaskName 'DSH-CourseAgent-EnsureRunning' -Confirm:$false
+```
+
+**实测结果**：注册后 `State=Ready`、`NextRunTime=2026-11-11 23:55`；用 `Start-ScheduledTask` 手动触发 → `LastTaskResult=0`，
+日志出现 `[auto] [SKIP] DSH already running (root pid=57400)`，进程数 9 → 9 **未重复启动**。
+
+> 已修复的真实缺陷：初版脚本用 `$running.Count` 判定，而单个 `CimInstance` 会**遮蔽** PowerShell 的通用 `.Count` 使其返回空，
+> 导致误判「未运行」并尝试重复启动。已改为 `@(...)` 显式包裹后复测通过。
+> **局限**：`未运行 → 启动` 分支无法在不关闭当前 DSH 的条件下端到端验证（关闭会终止本会话），该分支仅做过路径与静态核对。
+> 启动脚本刻意放在 `%LOCALAPPDATA%` 而非仓库内：含机器专属路径，不进入 Git。
 
 ---
 
@@ -125,7 +156,7 @@ origin/main 0f154ae  ← 含 PR #8 (W07)、PR #9 (W08 vision)
 | W08 | 视觉推理→可理解反馈 | `DEV_COMPLETE` | `PASS` | `PARTIAL`（W8-4/W8-5 已验收；自启动待验） | `MERGED` (PR #9) |
 | W08s | 服务自启动与导航整改 | `DEV_COMPLETE` | `PASS` | `NOT_VERIFIED` | `PUSHED` |
 | W09 | 视觉事件触发主动询问 | `DEV_COMPLETE` | `PASS` | `NOT_VERIFIED` | `PUSHED` |
-| W10 | 区分观测与当前状态 | `NOT_STARTED` | `NOT_RUN` | `NOT_VERIFIED` | `BRANCH_CREATED` |
+| W10 | 区分观测与当前状态 | `IN_PROGRESS` | `PARTIAL`（27 passed） | `NOT_VERIFIED` | `LOCAL_COMMITTED` |
 | W11 | 多源证据组织上下文 | `NOT_STARTED` | `NOT_RUN` | `NOT_VERIFIED` | 未创建 |
 | W12 | 用户纠错影响提醒 | `NOT_STARTED` | `NOT_RUN` | `NOT_VERIFIED` | 未创建 |
 | W13 | 目标端推理与联网服务 | `NOT_STARTED` | `NOT_RUN` | `NOT_VERIFIED` | 未创建 |
@@ -179,13 +210,13 @@ origin/main 0f154ae  ← 含 PR #8 (W07)、PR #9 (W08 vision)
 
 | # | 事项 | 影响 | 处置 |
 |---|---|---|---|
-| R1 | DSH 关闭时定时任务不投递 | 工作窗口可能整天不启动 | 需保证 00:00–08:00 机器开机且 DSH 运行；可选 Windows 计划任务开机自启（**需用户授权后**再做） |
-| R2 | 无法读取上下文百分比 | 40% 压缩规则不可自动执行 | 改用：每完成一周保存检查点 + 依赖原生 80% 自动压缩；需要时请用户 `/compact` |
-| R3 | 08:00 停止靠约定 | 可能超时运行 | 08:00 定时消息 + 主动 `update_goal pause`；已写入提醒文案 |
-| R4 | 时区 Asia/Seoul vs 本机 Asia/Shanghai | 窗口偏移 1 小时 | 待用户确认（见 §2） |
-| R5 | W10 无 GNSS 硬件 | 定位源只能回放 | 走官方备用路径并显式标注来源 |
+| R1 | DSH 关闭时定时任务不投递 | 工作窗口可能整天不启动 | **已缓解**：已建 Windows 计划任务 `DSH-CourseAgent-EnsureRunning`（登录 + 每日 23:55 检查并拉起），见 §2b。仍要求机器开机 |
+| R2 | 无法读取上下文百分比 | 40% 压缩规则不可自动执行 | **不可实现**（见 §9）：压缩配置无任务/session 级作用域，只能改全局或按 provider/model 路由；Agent 无压缩工具 |
+| R3 | 08:00 停止靠约定 | 可能超时运行 | 08:00 定时消息 + 主动 `update_goal pause`。**明确记录：这是协作式停止（调度消息 + 模型主动暂停），不是硬性进程终止** |
+| R4 | 时区 | 已解决 | 三个任务已改为 `Asia/Shanghai`，见 §2 |
+| R5 | W10 无 GNSS 硬件 | 定位源只能回放 | 已按官方备用路径实现并硬性拦截位置伪造，见 `weeks/week10/STATE.md` |
 | R6 | 本地 `main` ref 落后 origin 59 提交 | 若误用 main 作基线会丢功能 | 禁止以本地 main 为基线；只用特性分支链 |
-| R7 | `feature/voice-health-command` 非周分支却位于链末端 | PR 目标分支需明确 | 建议 W10 PR 目标为 `feature/voice-health-command`；或先由用户合并该分支 |
+| R7 | `feature/voice-health-command` 非周分支却位于链末端 | PR 目标分支需明确 | **用户已决策**：W10 PR 暂以 `feature/voice-health-command` 为目标；推送前须核实完整父分支链 |
 
 ---
 
@@ -194,3 +225,47 @@ origin/main 0f154ae  ← 含 PR #8 (W07)、PR #9 (W08 vision)
 | 日期 | 变更 |
 |---|---|
 | 2026-11-11 | 初始化：实测 DSH 五项能力并记录证据链；建立 3 个定时任务；建立本文件与 `HUMAN_VERIFICATION.md`；修正 `PROJECT_STATE.md:231` W09 错误状态；实测 Git 分支链；确认 W10 为接续点 |
+| 2026-11-11 | 决策落实：三个定时任务改 `Asia/Shanghai`（原地更新）；W10 基线保留 `d59d5e7`；建 Windows 计划任务 `DSH-CourseAgent-EnsureRunning` 并实测；核实压缩与续轮作用域（§9）；W10 领域层 + 27 测试完成并提交 |
+
+---
+
+## 9. 追加核实：压缩与持续执行（2026-11-11）
+
+### 9.1 `dsh-compaction-basic` 配置结构与作用范围
+
+**配置文件**：`C:\Users\Qin\.dsh\profiles\desktop\cordis.patch.yml`（patch 层；`cordis.yml` 为空列表，不应直接改）。
+默认由 `dsh` 基础组合挂载并已启用（`auto: true`）。
+
+**可用字段**（来自包内 README 一手证据）：`thresholdRatio`(默认 0.8)、`headroomTokens`(65536)、
+`retainRatio`(0.16) / `retainTokens`、`summarizationProvider` / `summarizationModel`、`maxTokens`、
+`compactionRetries`(1)、`maxOverflowRetries`(1)、`modelPolicies`、`auto`(true)。
+
+**作用范围结论：没有「单个任务 / 单个 session」级作用域。**
+- `modelPolicies` 只能按 **provider + model 路由** 覆盖；
+- 其余字段作用于该 **DSH profile 的整个组合**，即影响该 profile 下**所有会话**。
+
+因此「只为本长期任务设置 `thresholdRatio=0.4`」**无法实现**。按用户要求：**仅报告，未修改任何配置。**
+
+若将来要采纳，可行的两个方案（均需用户明确授权）：
+1. **全局改**：在 `cordis.patch.yml` 追加 id 定向覆盖 `thresholdRatio: 0.4`（`retainRatio: 0.16` 仍小于 0.4，合法）——影响所有会话；
+2. **按路由改**：只对本任务实际使用的 provider/model 加 `modelPolicies`——仍非「按任务」，但影响面更小。
+
+> 提醒：`thresholdRatio: 0.4` 会让压缩在约 40% 处触发，压缩更频繁、摘要请求更多。
+
+### 9.2 `dsh-goal-round-driver` 与 8 小时覆盖能力
+
+- `maxGoalRounds` 默认 **256**，必须是正整数；创建时可自带覆盖值（`create_goal(objective, max_goal_rounds?)`）。
+- **它是「轮次预算」，不是时间预算**：包文档明确 `maxGoalRounds` 不计量 tokens、货币、**墙钟时间**或配额。
+- 续轮条件：agent 完全空闲 + goal 已 arm + 仍有剩余轮次。一轮 = 一次完整模型 turn。
+- 停止情形：轮次耗尽（写 `round-limit` blocker）、goal 完成/暂停/阻塞、turn 因 max tokens 结束、写盘失败、被取消、插件卸载。
+
+**结论**：256 轮的**计数上限远大于**一个 8 小时窗口所需，作为天花板**足够**；
+但由于没有任何墙钟约束，**无法用 `maxGoalRounds` 精确保证「正好 8 小时」**。
+实际停止仍由 08:00 调度消息 + 模型主动 `update_goal pause` 完成——即**协作式停止**。
+
+> 另注：session resume/fork 后 goal 会被 disarm，需 `update_goal resume` 重新 arm（由 00:00 启动消息负责）。
+
+### 9.3 上下文使用率
+
+**Agent 侧仍无法读取百分比 → 一律记 `UNKNOWN`**，不编造、不用检查点摘要冒充原生压缩。
+原生自动压缩由 DSH 内部按 `contextPressure` 触发；`/compact` 为**用户**在聊天框使用的手动命令，不是 Agent 工具。
