@@ -1706,3 +1706,43 @@ idf.py build
 | small | 重新采集一次（第二遍，较标准发音） | 重新采集一次 | completed，真实采集 seq #61 / `req-63048-0002` |
 
 > 用户反馈：small 也需要较标准发音；以上是单句测试，不构成 CER/准确率结论。TTS 未实现，不能测试“停止播报”。
+
+---
+
+## 2026-11-11 V. Week 10 多源观测与当前状态（领域层）
+
+**分支**: `feature/week10-multisource-observation`（基于 `feature/voice-health-command` @ `d59d5e7`，未合并 `main`）
+**范围**: 新增 `service/observations.py` + `service/test_observations.py`；未改固件、未改既有服务、未改既有测试。
+
+### V.1 自动化（本次真实执行）
+
+| 时间（+08:00） | 命令 | 结果 |
+|---|---|---|
+| 2026-11-11 13:58:51 | `python -m pytest service/test_observations.py -q` | **27 passed**（0.09 s） |
+| 2026-11-11 13:58:53 → 14:00:47 | `python -m pytest service/ --ignore=service/test_asr_whisper.py -q` | **1 failed, 605 passed, 2 skipped**（112.62 s） |
+| 2026-11-11 14:00:50 | `python -m pytest "service/test_audio_capture.py::TestStartStopRecording::test_state_transitions_allow_repeated_recordings" -q` | **1 passed** |
+| 2026-11-11 14:00:51 | `python -m pytest service/test_audio_capture.py -q` | **31 passed** |
+| 2026-11-11 14:00:52 | 同上（第二次） | **31 passed** |
+
+### V.2 关于那 1 个 failed
+
+失败用例：`test_audio_capture.py::TestStartStopRecording::test_state_transitions_allow_repeated_recordings`。
+
+- 该用例**与本轮改动无引用关系**（W10 只新增独立模块，未触碰 `audio_capture`）。
+- 单测重跑 1 次 + 整模块重跑 2 次**全部通过**；同一用例在更早一次全量跑（本轮 13:5x）中也是通过的（当时 606 passed, 2 skipped）。
+- 与 `TEST_LOG.md` U.1 已记录的**同一偶发失败**一致（“首轮 test_audio_capture 状态用例偶发失败，单测重跑与第二次全量均通过”）。
+
+**结论**：判定为**预存偶发不稳定用例**，不是 W10 回归。但**不宣称全量稳定通过**——全量结果按真实输出记录为“1 failed / 605 passed”，并保留此不一致证据。
+
+### V.3 能证明 / 不能证明
+
+**能证明**：
+- 多源观测领域层的 27 条断言在真实 Python 3.11.7 / pytest 7.4.4 下通过；
+- 来源血统（live/replay/synthetic）、四态（未尝试/失败/成功/陈旧）、观测时间优先于接收时间、数据年龄、
+  按来源独立、失败不掩盖旧观测、无 live 定位源时不补造位置等语义按设计工作。
+
+**不能证明**：
+- 任何真机行为：开发板当前**未连接**（COM10 不存在），未烧录、未取真实惯性/网络观测；
+- 多源状态页与 API **尚未实现**，因此无浏览器端到端证据；
+- 无 GNSS 硬件，“位置”只能以 replay/synthetic 呈现，未做真实定位验证；
+- 全量套件稳定性（存在上述预存偶发失败）。
