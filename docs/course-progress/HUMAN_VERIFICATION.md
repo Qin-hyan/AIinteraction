@@ -383,3 +383,14 @@
 
 > 说明：W16/W17/W18 的未完成**不是流程遗漏**，而是课程明确要求真实人工参与。
 > 在这些项完成前，课程结论只能是 `PARTIALLY_ACCEPTED`，不得写 `FULLY_ACCEPTED`。
+### HV-W10-03 Dashboard 多源观测面板真机验证
+
+| 字段 | 内容 |
+|---|---|
+| 周次 | Week 10 |
+| 待核验 | ESP32 Dashboard 内嵌「多源观测」面板能否正常取到 8095 数据 |
+| 操作步骤 | 1. 烧录新固件；2. 启动 `python -m service.observations_server --port 8095`；3. 打开 Dashboard 点「🌐 多源观测」；4. 点「刷新观测状态」 |
+| 需要设备 | ESP32-S3-EYE + PC + 浏览器 |
+| 预期结果 | 三个来源卡片显示；位置显示「不可用」；未启动服务时提示「多源观测服务未运行」 |
+| 已有自动化证据 | `node --check` PASS；3 个 UI 测试模块 30 passed；`idf.py build` PASS |
+| 验收状态 | `NOT_VERIFIED`（未烧录、未真机打开） |
