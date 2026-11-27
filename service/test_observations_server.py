@@ -361,3 +361,35 @@ def test_context_route_after_replay_still_no_current_position(running_server):
     _, data, _ = get_json(base + "/api/context")
     assert not any(f["key"] == "current_position" for f in data["facts"])
     assert any(f["key"] == "historical_position_sample" for f in data["facts"])
+
+def test_capabilities_route_offline_blocks_cloud(running_server):
+    """无网络源观测时视为离线：云端能力被阻断，本地能力仍可用。"""
+    base, _ = running_server
+    status, data, _ = get_json(base + "/api/capabilities")
+    assert status == 200
+    assert data["online"] is False
+    blocked = {b["name"] for b in data["blocked"]}
+    assert "llm_nlu" in blocked
+    usable = {u["name"] for u in data["usable"]}
+    assert "dbcnn_vision" in usable and "asr_whisper" in usable
+
+
+def test_capabilities_route_declares_near_edge_caveat(running_server):
+    base, _ = running_server
+    _, data, _ = get_json(base + "/api/capabilities")
+    assert "不能当作目标设备端部署完成" in data["summary"]["note"]
+    assert "dbcnn_vision" in data["summary"]["near_edge_only"]
+    # 云端能力不属于「近端边缘」，应被排除
+    assert "llm_nlu" not in data["summary"]["near_edge_only"]
+    assert "sensor_collect" in data["summary"]["device_verified"]
+
+
+def test_capabilities_online_after_network_observation(running_server):
+    base, _ = running_server
+    post_json(
+        base + "/api/observations/ingest",
+        {"source": "network", "source_kind": "live", "observed_at_ms": 99_000,
+         "payload": {"reachable": True}},
+    )
+    _, data, _ = get_json(base + "/api/capabilities")
+    assert data["online"] is True

@@ -295,6 +295,64 @@ class ObservationsService:
         data["explain"] = assembly.explain()
         return data
 
+    def capabilities(self) -> dict[str, Any]:
+        """Week 13：能力表 + 在线时的可用情况。在线与否取自网络源的真实观测。"""
+        from .capability_router import (
+            Capability,
+            CapabilityRouter,
+            CapabilityStatus,
+            RuntimeLocation,
+        )
+
+        now = self.now_ms()
+        net = self.registry.state_of(SOURCE_NETWORK, now)
+        online = net.status is AcquisitionStatus.SUCCESS
+
+        router = CapabilityRouter(
+            [
+                Capability(
+                    name="sensor_collect",
+                    location=RuntimeLocation.DEVICE,
+                    verified_on_device=True,
+                    note="历史实机验收（W01–W03）；本会话未复验",
+                ),
+                Capability(
+                    name="camera_capture",
+                    location=RuntimeLocation.DEVICE,
+                    verified_on_device=True,
+                    note="历史实机验收（W07）；本会话未复验",
+                ),
+                Capability(
+                    name="button_feedback",
+                    location=RuntimeLocation.DEVICE,
+                    verified_on_device=True,
+                    note="历史实机验收（W03）；本会话未复验",
+                ),
+                Capability(
+                    name="dbcnn_vision",
+                    location=RuntimeLocation.NEAR_EDGE_PC,
+                    status=CapabilityStatus.DEGRADED,
+                    note="仅教学电脑 CPU 推理；阈值未标定；非设备端部署",
+                ),
+                Capability(
+                    name="asr_whisper",
+                    location=RuntimeLocation.NEAR_EDGE_PC,
+                    note="教学电脑本地模型",
+                ),
+                Capability(
+                    name="llm_nlu",
+                    location=RuntimeLocation.CLOUD,
+                    requires_network=True,
+                    status=CapabilityStatus.UNAVAILABLE,
+                    note="当前为确定性 nl_to_task 映射，未接入大模型",
+                ),
+            ]
+        )
+        out = router.available(online=online)
+        out["summary"] = router.status_summary(online=online)
+        out["location_table"] = router.location_table()
+        return out
+
 
 def obs_to_json(obs: Observation) -> dict[str, Any]:
     return {
@@ -483,6 +541,9 @@ class ObservationsHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/context":
             self._send_json(200, self.service.context())
+            return
+        if path == "/api/capabilities":
+            self._send_json(200, self.service.capabilities())
             return
         self._send_json(404, {"error": "not_found", "path": path})
 
