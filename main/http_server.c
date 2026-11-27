@@ -298,6 +298,7 @@ static const char INDEX_HTML[] =
 "<div id=\"toast\" style=\"position:fixed;top:60px;left:50%;transform:translateX(-50%);background:#1a2332;color:#a5d6ff;padding:10px 24px;border-radius:8px;font-size:.88em;z-index:99;opacity:0;transition:opacity .3s;pointer-events:none;border:1px solid #1f6feb\"></div>"
 "<nav class=\"topnav\" id=\"topnav\"><span class=\"brand\">ESP32-S3-EYE<span class=\"brand-sub\">AI 交互原型 · Week 09</span></span>"
 "<a class=\"act\" href=\"#service-hub\">⚙️ 运行环境</a>"
+"<a href=\"#obs-console\">🌐 多源观测</a>"
 "<a href=\"#collect-console\">📡 控制中心</a><a href=\"#live-monitor\">📐 实时数据</a>"
 "<a href=\"#camera-console\">📷 图像采集</a><a href=\"#auto-cap-panel\">⏱ 自动抓拍</a><a href=\"#gallery-panel\">🖼 照片画廊</a><a href=\"#voice-panel\">🎙 语音</a>"
 "<a href=\"#vision-panel\">🔍 视觉反馈</a><a href=\"#evidence-log\">📋 报文监视</a></nav>"
@@ -313,6 +314,18 @@ static const char INDEX_HTML[] =
 "<button class=\"act-btn ghost\" onclick=\"pcOpenLauncher()\">⚙️ 打开启动器控制台</button></div>"
 "<div class=\"svc-grid\" id=\"pcSvcGrid\"></div>"
 "<div class=\"hint\" id=\"pcHubNote\"></div>"
+"</div></div>"
+"<div class=\"card\" id=\"obs-console\"><h2>🌐 多源观测与当前状态<span class=\"panel-badge\" id=\"obsBadge\">本地 8095</span></h2><div class=\"card-body\">"
+"<div class=\"hint\">数据年龄按<b>观测时间</b>计算，与接收时间分开；<b>本地已保存不等于远端已接收</b>。本机没有真实定位源，位置一律显示不可用；回放/合成数据不会让位置变成可用。</div>"
+"<div class=\"infostrip\">"
+"<div class=\"info-item\">位置 <b id=\"obsPos\">—</b></div>"
+"<div class=\"info-item\">陈旧阈值 <b id=\"obsStale\">—</b></div>"
+"<div class=\"info-item\">规则版本 <b id=\"obsRule\">—</b></div></div>"
+"<div class=\"actions\" style=\"margin-top:12px\">"
+"<button class=\"act-btn ghost\" onclick=\"obsRefresh()\">🔄 刷新观测状态</button>"
+"<button class=\"act-btn ghost\" onclick=\"obsOpenPage()\">🌐 打开多源状态页</button></div>"
+"<div class=\"svc-grid\" id=\"obsGrid\" style=\"margin-top:12px\"></div>"
+"<div class=\"hint\" id=\"obsNote\"></div>"
 "</div></div>"
 "<div class=\"card\" id=\"collect-console\"><h2>📡 远程采集控制台<span class=\"panel-badge\" id=\"taskBadge\">手动指令 v2.0</span></h2><div class=\"card-body\">"
 "<div class=\"infostrip\">"
@@ -788,6 +801,26 @@ static const char INDEX_HTML[] =
 "function voicePollStop(){if(voicePolling){clearInterval(voicePolling);voicePolling=null;}}"
 "function refreshCapStatus(){fetch('/api/camera/status').then(function(r){return r.json();}).then(function(d){updateCapTaskStatus(d.cap_task_status,(d.cap_task_status==='unusable'?d.last_img_status:null));}).catch(function(){});}"
 "var VISION_URL=\"__VISION_API_URL__\";var visionRecordId=null;var visionVerdict=null;"
+"/* Week 10-11 多源观测面板 */"
+"var OBS_URL=\"__OBS_API_URL__\";"
+"var OBSS={success:'成功',stale:'陈旧',failed:'失败',not_attempted:'未尝试'};"
+"var OBSK={live:'实时 live',replay:'回放 replay',synthetic:'合成 synthetic'};"
+"var OBSN={accel:'惯性加速度',network:'网络可达性',location:'定位'};"
+"function obsAge(ms){if(ms===null||ms===undefined)return '—';if(ms<1000)return ms+' ms';"
+"if(ms<60000)return (ms/1000).toFixed(1)+' s';return Math.floor(ms/60000)+' min';}"
+"function obsOpenPage(){window.open(OBS_URL+'/','_blank');}"
+"function obsRefresh(){fetch(OBS_URL+'/api/observations/state',{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){"
+"document.getElementById('obsPos').textContent=d.position_available?'可用':'不可用';"
+"document.getElementById('obsStale').textContent=Math.round((d.stale_after_ms||0)/1000)+' s';"
+"var g='';var ks=Object.keys(d.sources||{});"
+"for(var i=0;i<ks.length;i++){var k=ks[i];var s=d.sources[k];var kind=s.source_kind?' ['+(OBSK[s.source_kind]||s.source_kind)+']':'';"
+"g+='<div class=\"svc-item\"><h4>'+(OBSN[k]||k)+kind+'</h4><div class=\"svc-st\">'+(OBSS[s.status]||s.status)+'</div>';"
+"g+='<div class=\"svc-detail\">数据年龄 '+obsAge(s.data_age_ms)+(s.last_error?'<br>错误: '+s.last_error:'')+'</div></div>';}"
+"document.getElementById('obsGrid').innerHTML=g;"
+"document.getElementById('obsNote').textContent=d.position_available?'':(d.position_reason||'');"
+"fetch(OBS_URL+'/api/context',{cache:'no-store'}).then(function(r){return r.json();}).then(function(c){document.getElementById('obsRule').textContent=c.rule_version||'—';}).catch(function(){});"
+"}).catch(function(){document.getElementById('obsNote').textContent='多源观测服务未运行（'+OBS_URL+'）。可在「运行环境」中启动，或执行 python -m service.observations_server';});}"
+"obsRefresh();setInterval(obsRefresh,10000);"
 "var PC_LAUNCHER_URL=\"__PC_LAUNCHER_URL__\";var pcPolling=null,pcEnsureInFlight=false,pcDown=false;"
 "function pcEnabled(){return PC_LAUNCHER_URL&&PC_LAUNCHER_URL.indexOf('__')!==0;}"
 "function pcLabel(state){var m={running:'运行中',running_external:'运行中（外部启动）',starting:'启动中',stopped:'未运行',failed:'启动失败',port_conflict:'端口冲突',missing_python:'缺少解释器',unhealthy:'端口占用/未就绪'};return m[state]||state||'未知';}"
@@ -1008,19 +1041,21 @@ static esp_err_t root_handler(httpd_req_t *req)
     const char *src = INDEX_HTML;
     size_t src_len = strlen(src);
 
-    static const char *placeholders[3] = {
+    static const char *placeholders[4] = {
         "__VOICE_BROWSER_URL__",
         "__VISION_API_URL__",
         "__PC_LAUNCHER_URL__",
+        "__OBS_API_URL__",
     };
-    const char *values[3] = {
+    const char *values[4] = {
         CONFIG_VOICE_BROWSER_URL,
         CONFIG_VISION_API_URL,
         CONFIG_PC_LAUNCHER_URL,
+        CONFIG_OBS_API_URL,
     };
 
     size_t total = src_len;
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 4; i++) {
         if (strstr(src, placeholders[i]) != NULL) {
             size_t value_len = strlen(values[i]);
             size_t placeholder_len = strlen(placeholders[i]);
@@ -1045,7 +1080,7 @@ static esp_err_t root_handler(httpd_req_t *req)
 
     size_t out = 0;
     const char *cursor = src;
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 4; i++) {
         const char *pos = strstr(cursor, placeholders[i]);
         if (pos == NULL) {
             continue;

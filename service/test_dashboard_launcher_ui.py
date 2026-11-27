@@ -89,6 +89,7 @@ def test_nav_order_matches_page_order() -> None:
 
     assert hrefs == [
         "service-hub",
+        "obs-console",
         "collect-console",
         "live-monitor",
         "camera-console",
@@ -153,13 +154,15 @@ def test_service_failure_message_tells_user_how_to_start() -> None:
     assert "pcSetNav('err','PC 服务未启动')" in js
 
 
-def test_template_replacement_covers_all_three_placeholders() -> None:
+def test_template_replacement_covers_all_four_placeholders() -> None:
+    """Week 10 起新增 __OBS_API_URL__，占位符由 3 个扩为 4 个。"""
     source = HTTP_SERVER_C.read_text(encoding="utf-8")
-    assert "static const char *placeholders[3]" in source
-    assert "const char *values[3]" in source
-    # 计算长度与真正替换都必须遍历 3 个占位符；此前只改计算不改变换会让 URL 残留。
-    assert source.count("for (int i = 0; i < 3; i++)") >= 2
+    assert "static const char *placeholders[4]" in source
+    assert "const char *values[4]" in source
+    # 计算长度与真正替换都必须遍历全部占位符；只改计算不改变换会让 URL 残留。
+    assert source.count("for (int i = 0; i < 4; i++)") >= 2
     assert "__PC_LAUNCHER_URL__" in source
+    assert "__OBS_API_URL__" in source
 
 
 def test_launcher_url_is_loopback_placeholder_only() -> None:

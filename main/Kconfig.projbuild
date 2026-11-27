@@ -99,6 +99,22 @@ menu "Week 08 Vision Feedback Configuration"
 
 endmenu
 
+menu "Week 10 Multi-source Observation Configuration"
+
+    config OBS_API_URL
+        string "Local multi-source observation API base URL"
+        default "http://127.0.0.1:8095"
+        help
+            Base URL of the local multi-source observation service
+            (service/observations_server.py, default 127.0.0.1:8095).
+            The ESP32 Dashboard's embedded observation panel calls this local
+            API from the browser running on the same computer, so the loopback
+            address is the correct default.
+
+            Do NOT put a device IP or a computer DHCP/LAN IP here.
+
+endmenu
+
 menu "Week 08 PC Service Launcher Configuration"
 
     config PC_LAUNCHER_URL
