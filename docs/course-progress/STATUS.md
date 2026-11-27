@@ -421,3 +421,35 @@ origin/main 0f154ae  ← 含 PR #8 (W07)、PR #9 (W08 vision)
 - **未 push / 未 PR / 未 merge**；每周人工验证通过后可逐周 push。
 - 课程结论：**PARTIALLY_ACCEPTED**，因人工验收/真实设备/现场签署未完成。
 - 下一步：先做无需设备的 HV-W08-01，再补真机项与两轮任务测试。
+---
+
+## 13. 稳定性与一致性核查（2026-11-28 01:3x–01:4x）
+
+| 核查项 | 方法 | 结果 |
+|---|---|---|
+| 分支链完整性 | W10→W18 逐级 `merge-base --is-ancestor` | **全部通过** |
+| 18 周 STATE 齐备 | 逐文件存在性 + 非空 | **18/18 通过** |
+| STATE 引用文件存在性 | 提取反引号路径核对 | W06/W09 无缺失；W05/W07/W08 的「a.c/h」简写经展开后**存在** |
+| STATE 引用测试模块 | 提取 `test_*.py` 共 32 个 | **缺失 0** |
+| 固件端点 vs README | 16 个 `/api/*` 机器比对 | 已补 W03 三个 `help` 端点，**未记录归零** |
+| 模块 vs 同名测试 | 30 个模块 | 仅 `task_schema` 无同名测试；经查由 `test_validator.py` / `test_dispatcher.py` **间接覆盖**，非缺口 |
+| 全量重复执行 | 多轮 | 777 passed, 2 skipped（修复 RST 缺陷后无 flake） |
+
+### 发现并更正的陈旧文档
+
+`weeks/week05/STATE.md` 曾把 `service/web/dashboard.html` 写成现存交付物；
+该文件与 `service/web/index.html` 已在 **`adf123f`（2026-10-13 Revert）**中撤销，且 revert 在当前祖先链上。
+已在 W05 STATE 追加**更正记录**（保留原文，不篡改历史）。
+
+### 工程约定沉淀
+
+`AGENT_MEMORY.md` 新增：本地 HTTP 服务必须**先排空请求体再响应**；并给出判定方法——
+「失败总出现在『带请求体 + 非 2xx 响应』组合上 → 服务端协议缺陷，不是测试竞态」。
+`service_launcher.py`（W08）早已如此实现；`observations_server.py`（W10）已在本次对齐。
+
+### 当前最终计数
+
+- 全量测试：**777 passed, 2 skipped**
+- 固件构建：`idf.py build` **PASS**（0x118bc0）
+- 人工待办：**30 项**（`HUMAN_VERIFICATION.md`）
+- 课程结论：**`PARTIALLY_ACCEPTED`**
