@@ -967,3 +967,18 @@ ESP32 固件**（`main/voice_button.c/h` 无改动）。
 1. **真实中文语音识别准确率**：真人普通话口语 → 浏览器仪表盘 🎙 面板 «开始录音» → 说话 → «停止录音» → 等待 ASR 完成 → 检查面板中显示的转写文本是否与口述语义一致
 2. **简体中文输出显示**：确认 ASR 结果在仪表盘面板中以简体中文正确渲染（UTF-8，无乱码）
 3. 验收标准：**禁止**把静音/背景噪声产生的空转写/乱码标记为识别成功；**禁止**在人工审阅前宣称识别准确率已通过
+
+---
+
+## 更正记录（2026-11-28）：`service/web/dashboard.html` 已不存在
+
+上文第 946 行附近提到「`fedd33c` 新增 PC 端独立语音控制台页面（`service/web/dashboard.html`，95 行）」。
+经 2026-11-28 核查：该文件与 `service/web/index.html` 已在 **`adf123f`「Revert "feat(week05): integrate web dashboard with voice console (Step 4A/4B)"」（2026-10-13）**中被撤销，
+且该 revert 已在当前 HEAD 的祖先链上，因此**现在仓库中不存在 `service/web/` 目录**。
+
+现状：
+- 语音交互界面现由 **ESP32 Dashboard 内嵌语音面板** 承担（`main/http_server.c`），不再有独立的 PC 端页面。
+- `service/voice_control_server.py` 现为纯 API 服务，不含 `INDEX_HTML`。
+
+> 本更正是为了不让历史 WEEK 文档把已撤销的产物写成现存交付物。
+> 未修改上述历史陈述原文，以保留当时的记录；以本节为准。
