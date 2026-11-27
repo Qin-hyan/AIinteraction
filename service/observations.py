@@ -290,6 +290,10 @@ class ObservationRegistry:
             )
 
         status = latest.classify(now_ms, self.stale_after_ms)
+        # 回放/合成数据即使"刚刚收到"也不是当前观测，一律按陈旧对待，
+        # 避免在派生状态层冒充实时。
+        if latest.source_kind in {SourceKind.REPLAY, SourceKind.SYNTHETIC}:
+            status = AcquisitionStatus.STALE
         # 最近一次尝试失败时，仍然展示旧成功观测，但状态必须是 failed，
         # 不能因为「有旧数据」就把来源说成成功。
         if failure is not None and failure.error is not None:

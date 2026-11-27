@@ -295,3 +295,33 @@ def test_time_quality_survives_to_state():
 
 def test_default_stale_window_is_documented_constant():
     assert DEFAULT_STALE_AFTER_MS == 60_000
+
+
+def test_replay_observation_is_never_success_status():
+    """回放数据即使在新鲜窗口内也不得判为 success（避免冒充当前状态）。"""
+    reg = ObservationRegistry(stale_after_ms=60_000)
+    reg.ingest(
+        Observation(
+            source=SOURCE_LOCATION,
+            source_kind=SourceKind.REPLAY,
+            observed_at_ms=9_900,
+            payload={"lat": 31.2, "lon": 121.5},
+        )
+    )
+    state = reg.state_of(SOURCE_LOCATION, now_ms=10_000)
+    assert state.status is AcquisitionStatus.STALE
+    assert state.fresh is False
+    assert state.source_kind is SourceKind.REPLAY
+
+
+def test_synthetic_observation_is_never_success_status():
+    reg = ObservationRegistry(stale_after_ms=60_000)
+    reg.ingest(
+        Observation(
+            source=SOURCE_ACCEL,
+            source_kind=SourceKind.SYNTHETIC,
+            observed_at_ms=9_900,
+            payload={"accel_x": 1},
+        )
+    )
+    assert reg.state_of(SOURCE_ACCEL, now_ms=10_000).status is AcquisitionStatus.STALE
