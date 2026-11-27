@@ -155,3 +155,19 @@ HEAD `13f5b5c`、相对 `d59d5e7` **8 个提交**、工作区 CLEAN、父子关�
 - 修正的真实缺陷：初次插入的 JS 有一处引号被转义破坏（`+']'':'';`），`node --check` 捕获后修正。
 - 测试同步更新：占位符 3→4 的断言、导航顺序新增 `obs-console`（属功能扩展，非放宽断言）。
 - **仍未做**：未烧录、未在真实浏览器+设备上验证（COM16 未识别为课程设备）→ 列入 HV-W10-03。
+### 7.6 集成测试发现的语义缺陷（2026-11-28 01:4x）
+
+跨周集成测试（`service/test_cross_week_integration.py`，6 个场景）发现：
+
+**缺陷**：`replay` / `synthetic` 观测只要落在新鲜窗口内，派生状态会被判为 `success`。
+这等于让回放在**派生状态层**冒充实时——与「回放永不冒充真实定位」的课程约束冲突。
+
+**修复**：`ObservationRegistry.state_of()` 中，来源血统为 `REPLAY` 或 `SYNTHETIC` 的观测
+一律归为 `STALE`，不再可能是 `SUCCESS`。位置可用性判定原本已要求 `LIVE`，本次补上派生状态层。
+
+**新增回归**：`test_replay_observation_is_never_success_status`、`test_synthetic_observation_is_never_success_status`。
+
+**验证**：全量 **785 passed, 2 skipped**（01:41–01:43 实跑）。
+
+> 说明：该缺陷**单模块测试无法发现**——各模块单独看都符合自己的约定，
+> 是组合后才违反跨模块不变量。这正是补集成测试的价值。
