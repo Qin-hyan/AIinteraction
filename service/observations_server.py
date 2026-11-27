@@ -121,9 +121,13 @@ def accel_observation_from_device(
             error=str(payload.get("error") or "device_no_accel"),
         )
 
+    # 设备侧来源语义 live/cadence/none → 统一血统。cadence（周期采样）仍是实时数据。
+    raw_source = str(payload.get("source") or "").strip().lower()
+    kind = SourceKind.REPLAY if raw_source in {"replay", "replayed", "history"} else SourceKind.LIVE
+
     return Observation(
         source=SOURCE_ACCEL,
-        source_kind=SourceKind.LIVE,
+        source_kind=kind,
         observed_at_ms=observed,
         received_at_ms=now_ms,
         time_quality=TimeQuality.DEVICE_RELATIVE,

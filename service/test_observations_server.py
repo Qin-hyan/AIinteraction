@@ -153,6 +153,23 @@ def test_device_payload_without_accel_is_failure_not_fabrication():
     assert obs.error
 
 
+def test_device_source_replay_maps_to_replay_provenance():
+    """设备侧 replay 语义必须在适配层映射为 replay，不得当成 live。"""
+    obs = accel_observation_from_device(
+        {"accel_x": 1, "accel_y": 2, "accel_z": 3, "observed_ms": 10, "source": "replay"},
+        now_ms=1_000,
+    )
+    assert obs.source_kind is SourceKind.REPLAY
+
+
+def test_device_source_cadence_stays_live():
+    obs = accel_observation_from_device(
+        {"accel_x": 1, "accel_y": 2, "accel_z": 3, "observed_ms": 10, "source": "cadence"},
+        now_ms=1_000,
+    )
+    assert obs.source_kind is SourceKind.LIVE
+
+
 def test_non_mapping_device_payload_rejected():
     with pytest.raises(DataSourceError):
         accel_observation_from_device([], now_ms=1_000)  # type: ignore[arg-type]
