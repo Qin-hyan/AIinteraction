@@ -1,4 +1,4 @@
-﻿# AI 交互原型
+# AI 交互原型
 
 **ESP32-S3-EYE v2.2 + SUB v1.1 · QMA6100P 加速度计 · OV2640 摄像头**
 
@@ -230,6 +230,7 @@ python -m service.service_launcher
 - 按键去抖 FSM、事件生命周期（help_event）、LED 反馈
 - help_uplink HTTP POST 模块（将事件序列化为 JSON 推送至外部 VPS）；异步接口已集成至 `main.c` 事件状态机（`29dd72d`）
 - 实机验证：按键检测 ✅、事件创建 ✅、HTTP 发送 ✅、快速连按抑制 ✅、30s 超时自动重置 ✅
+- 设备本地求助事件接口（Dashboard 使用）：`GET /api/help/status`、`POST /api/help/confirm`、`POST /api/help/cancel`
 - ⚠️ **真实 ESP32→VPS HTTP 上行仍待实机验收**（help_uplink 异步任务已集成至 main.c，需配置真实 VPS URL 验证 HTTP POST 成功/失败路径）
 
 #### Week 04 — 自然语言任务管道 🔀（已合并至 main，PR #4 → `7dd788b`）
