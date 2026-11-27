@@ -354,3 +354,60 @@ origin/main 0f154ae  ← 含 PR #8 (W07)、PR #9 (W08 vision)
 4. 核对本文件 §10.6 与真实 Git 是否一致；不一致先分析差异再继续。
 5. 按 W10 接续顺序继续：多源观测状态页 → API → 固件 replay 标记 → 来源展示 → 真机复验 → 剩余官方要求。
 6. 禁止重建 W10 分支、回退 `d59d5e7`、覆盖提交、清理归属不明修改；历史测试不得说成本次重测。
+
+---
+
+## 11. 恢复记录（2026-11-28 00:00 实际执行）
+
+### 11.1 恢复任务执行结果
+
+| 恢复任务 | 结果 |
+|---|---|
+| Windows `DSH-CourseAgent-Resume-20261128` | ✅ **2026-11-27 23:55:00 自动执行**：`EnsureRunning` 由 `Disabled` → `Ready`；调用 `ensure-dsh.ps1` → `SKIP`（DSH 已在运行 pid=161216，未重复启动）；退出码 0 |
+| DSH `AIinteraction-Course-Resume-20261128`（`schedule-b31bac4a`） | ✅ **2026-11-27T16:00:01Z = 11-28 00:00 +08 投递**，状态转 `ended` |
+
+### 11.2 三个周期任务的还原方式（与暂停时不同，需记录）
+
+本会话可用工具是 `schedule_edit`（**rrule** 形式），`schedule_update` 不可用，因此：
+- 语义等价还原为**每日**墙钟：`DTSTART;TZID=Asia/Shanghai:…T000000/080000/090000` + `RRULE:FREQ=DAILY`；
+- **任务 ID、标题、提示词完全未变**，未删除、未新建；
+- 表示形式由 `cron` 变为 `rrule`（工具能力差异），**每日触发时刻与暂停前一致**（00:00 / 08:00 / 09:00 Asia/Shanghai）。
+
+| 任务 ID | 当前 rrule | 下次触发（本地） |
+|---|---|---|
+| `schedule-bfcb1271…` 启动窗口 | `DTSTART …20261128T000000` + `FREQ=DAILY` | 2026-11-29 00:00（今日 00:00 已过） |
+| `schedule-4dd4c564…` 收尾停止 | `DTSTART …20261128T080000` + `FREQ=DAILY` | 2026-11-28 08:00 |
+| `schedule-2e094237…` 人工提醒 | `DTSTART …20261128T090000` + `FREQ=DAILY` | 2026-11-28 09:00 |
+
+### 11.3 基线重审结果（8 项，全部通过）
+
+| 检查项 | 结果 |
+|---|---|
+| 1 分支 | `feature/week10-multisource-observation` ✅ 与记录一致 |
+| 2 工作区 | **CLEAN** ✅ |
+| 3 HEAD | `13f5b5c`（暂停检查点）✅ 与 §10.6 一致 |
+| 4 相对 `d59d5e7` | **8 个提交** ✅ 与 §10.6 一致 |
+| 5 未提交修改 | 无 ✅ |
+| 6 代码/测试一致性 | `test_observations.py` **27 passed**（与 11-11 相同）✅ |
+| 7 暂停期外部变化 | **未能完全核实**：`git fetch origin` 连接被重置（网络问题）；本地证据：reflog 无异常操作、工作区干净、HEAD 未变 → 本地未变化。远程是否有他人更新 = **UNKNOWN** |
+| 8 父子关系 | `d59d5e7` 与 `feature/voice-health-command` 均为 HEAD 祖先 ✅ |
+
+### 11.4 本次推进
+
+- 新增 `service/observations_server.py`（多源状态页 + API）与 `service/test_observations_server.py`（27 用例）。
+- 提交：`3836431` feat / `dfaedc5` test / `fb789d3` docs。
+- 全量 `633 passed, 2 skipped`（11-11 为 606），无回归。
+- 真实进程冒烟：`POST` replay 定位后 `position_available` 仍为 `false` —— 位置伪造防护有效。
+
+### 11.5 长期 Goal 未能建立（能力限制，如实记录）
+
+`create_goal` 返回：**"this goal operation requires a direct human turn on a top-level agent"**。
+本次恢复消息由**调度任务**投递，不属于「直接人工回合」，故 Goal 无法创建。
+→ 当前 **无 active Goal**，`dsh-goal-round-driver` **不会**自动续轮。
+窗口仍由 00:00/08:00 定时消息驱动；若需无人值守连续推进，**需用户直接发一句话**授权创建 Goal。
+`get_goal` 已确认返回 `null`。
+
+### 11.6 仍未完成（W10）
+
+固件 `replay` 血统标记、ESP32 Dashboard 接入该状态页、`wifi_app.c` 独立网络源、真机复验。
+`COM16` 在恢复后出现，但**未识别为课程设备**，未烧录、未取真实观测。
