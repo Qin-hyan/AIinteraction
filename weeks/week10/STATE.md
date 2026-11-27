@@ -129,3 +129,10 @@ HEAD `13f5b5c`、相对 `d59d5e7` **8 个提交**、工作区 CLEAN、父子关�
 ## 6. 提交记录
 
 见 `docs/course-progress/STATUS.md` §3.2b 与 `git log --oneline`。
+
+
+### 7.4 W10 收尾（2026-11-28 00:53）
+
+- 设备侧 \source\（live/cadence/replay）已在适配层映射为统一血统：\cadence\→live，\eplay\→replay，并加 2 条单测（合计 56 passed）。
+- **W10 研发状态：DEV_COMPLETE**（领域层 + API + 状态页 + 血统映射）。
+- **仍未做**：ESP32 Dashboard 内嵌接入、真实设备复验（COM16 未识别为课程设备）。这两项列入人工核验 §HV-W10-01/02。
