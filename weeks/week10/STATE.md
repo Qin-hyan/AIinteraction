@@ -82,6 +82,50 @@
 
 ---
 
+## 7. 恢复后进展（2026-11-28）
+
+暂停期 2026-11-11 → 11-27 结束，恢复任务已成功触发。基线重审通过：分支 `feature/week10-multisource-observation`、
+HEAD `13f5b5c`、相对 `d59d5e7` **8 个提交**、工作区 CLEAN、父子关系成立，与暂停检查点**完全一致**。
+
+### 7.1 新增（本次）
+
+**`service/observations_server.py`** —— 多源观测状态页与 API（仅标准库）
+
+| 路由 | 说明 |
+|---|---|
+| `GET /` | 多源状态页（HTML，3 s 自动刷新，来源徽标 + 四态着色 + 数据年龄） |
+| `GET /health` | 存活、是否配置设备源、陈旧阈值 |
+| `GET /api/observations/state` | 当前状态汇总（含 `position_available` / `position_reason`） |
+| `GET /api/observations/sources` | 逐来源状态 |
+| `POST /api/observations/ingest` | 写入观测，**必须显式 `source_kind`** |
+
+实现要点：
+- 页面把**观测时间（设备相对毫秒）**与**接收时间**分列，数据年龄按观测时间计算；
+- 位置区块：无 live 真实定位源时显示「位置不可用」并给出原因；
+- `replay` / `synthetic` 即使携带坐标也**不会**让 `position_available` 变 true；
+- 可选设备轮询（`OBS_DEVICE_URL`）：拉 `/api/observation/last` 记惯性源（`time_quality=device_relative`），
+  同时把可达性记为**网络源**观测；设备不可达只记网络失败，**不伪造**惯性数据；
+- 安全：仅允许绑定回环地址；CORS 只回显回环 Origin（绝不 `*`），支持 PNA。
+
+### 7.2 验证证据（本次真实执行）
+
+| 时间（+08:00） | 命令 | 结果 |
+|---|---|---|
+| 2026-11-28 00:02:43 | `python -m pytest service/test_observations_server.py -q` | **27 passed**（7.83 s） |
+| 2026-11-28 00:02:55→00:04:36 | `python -m pytest service/ --ignore=service/test_asr_whisper.py -q` | **633 passed, 2 skipped**（99.54 s） |
+| 2026-11-28 00:05 | 真实进程冒烟（`python -m service.observations_server --port 8095`） | `/health` 200；`state` 三源均 `not_attempted`；`POST` replay 定位 201 后 **`position_available` 仍为 false**；页面标题正确 |
+
+> 全量基线：606（11-11）→ 633（+27），无回归。进程退出期 Anaconda `torch` DLL 崩溃仍为预存环境问题。
+
+### 7.3 仍未完成
+
+- 固件侧 `replay` 语义标记（`source ∈ {live,cadence,none}` → 统一血统字段）——**未做**，需设备可用后一起验证；
+- Dashboard（ESP32 内嵌页）尚未接入该状态页——当前状态页为独立本地页面；
+- 真机复验：COM16 新出现，但**未识别为课程设备**，未烧录、未取真实观测；
+- `wifi_app.c` 在线状态尚未作为独立 network 源接入（现用可达性探测替代）。
+
+---
+
 ## 6. 提交记录
 
 见 `docs/course-progress/STATUS.md` §3.2b 与 `git log --oneline`。
