@@ -233,3 +233,85 @@ def test_scenario_failure_does_not_hide_previous_valid_observation():
     # 历史观测仍然可读
     assert reg.latest(SOURCE_ACCEL) is not None
     assert len(reg.history) == 2
+
+# ---------------------------------------------------------------- 场景 7
+# 离线降级联动：网络失败 → 能力表阻断云端 → 队列全部 pending
+
+
+def test_scenario_offline_degrades_capability_and_queue_together():
+    from .capability_router import (
+        Capability,
+        CapabilityRouter,
+        RuntimeLocation,
+    )
+
+    reg = ObservationRegistry(stale_after_ms=10_000)
+    reg.record_failure(SOURCE_NETWORK, "device_unreachable")
+    now = 2_000
+    online = reg.state_of(SOURCE_NETWORK, now).status.value == "success"
+    assert online is False
+
+    router = CapabilityRouter(
+        [
+            Capability(name="local_feedback", location=RuntimeLocation.DEVICE, verified_on_device=True),
+            Capability(name="dbcnn", location=RuntimeLocation.NEAR_EDGE_PC),
+            Capability(name="llm_nlu", location=RuntimeLocation.CLOUD, requires_network=True),
+        ]
+    )
+    av = router.available(online=online)
+    usable = {u["name"] for u in av["usable"]}
+    blocked = {b["name"]: b for b in av["blocked"]}
+    # 云端必须被阻断且给出可读原因；本地能力仍可用
+    assert "llm_nlu" in blocked
+    assert blocked["llm_nlu"]["blocked_reason"] == "network_offline"
+    assert {"local_feedback", "dbcnn"} <= usable
+
+    q = OfflineQueue(transport=lambda item: True)
+    q.enqueue(QueuedObservation("r1", observed_at_ms=1_000, received_at_ms=1_100, payload={}))
+    res = q.flush(now_ms=now, online=False)
+    assert res["sent"] == 0
+    assert q.user_status(online=False)["received"] == 0
+    # 离线时绝不能出现"远端已接收"
+    assert all(i.state.value != "received" for i in q.items())
+
+
+# ---------------------------------------------------------------- 场景 8
+# 偏好回退联动：忽略 → 回退 → 提醒恢复
+
+
+def test_scenario_preference_rollback_restores_reminding():
+    store = PreferenceStore()
+    gate = ReminderGate(store)
+    base_version = store.version
+
+    store.apply(FeedbackAction.IGNORE, source="vision", reason="too_dark", now_ms=0)
+    assert gate.evaluate(event_id="e1", source="vision", reason="too_dark", now_ms=100).remind is False
+
+    # 配置版本回退后，冷却消失，提醒恢复
+    store.rollback(base_version)
+    assert store.get("vision", "too_dark").ignore_cooldown_until_ms is None
+    assert gate.evaluate(event_id="e2", source="vision", reason="too_dark", now_ms=100).remind is True
+
+
+# ---------------------------------------------------------------- 场景 9
+# 超时后迟到结果 + 用户已忽略提醒：任务可完成，但不得重复打扰
+
+
+def test_scenario_late_result_completes_but_does_not_renotify():
+    ledger = TaskLedger()
+    ledger.submit("r1", now_ms=0, expires_at_ms=100_000)
+    ledger.mark_timeout("r1", now_ms=5_000)
+    assert ledger.get("r1").state is TaskState.TIMEOUT
+
+    store = PreferenceStore()
+    gate = ReminderGate(store)
+    # 超时触发过一次提醒，用户忽略
+    assert gate.evaluate(event_id="t1", source="task", reason="timeout", now_ms=5_000).remind is True
+    store.apply(FeedbackAction.IGNORE, source="task", reason="timeout", now_ms=5_100)
+
+    # 迟到结果到达：任务可被更正为完成（超时≠失败）
+    rec, accepted = ledger.complete("r1", now_ms=8_000, observed_at_ms=4_900)
+    assert accepted is True and rec.state is TaskState.COMPLETED
+
+    # 但同类提醒仍在冷却，不得因迟到结果再次打扰
+    assert gate.evaluate(event_id="t2", source="task", reason="timeout", now_ms=8_100).remind is False
