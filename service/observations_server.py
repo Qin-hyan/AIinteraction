@@ -411,7 +411,8 @@ function ageText(ms){
   if(ms===null||ms===undefined) return "—";
   if(ms<1000) return ms+" ms";
   if(ms<60000) return (ms/1000).toFixed(1)+" s";
-  return Math.floor(ms/60000)+" min "+(Math.floor(ms%60000/1000))+" s";
+  if(ms<86400000) return Math.floor(ms/60000)+" min "+(Math.floor(ms%60000/1000))+" s";
+  return Math.floor(ms/86400000)+" 天 "+(Math.floor(ms%86400000/3600000))+" h";
 }
 function fmt(ts){
   if(ts===null||ts===undefined) return "—";
@@ -425,7 +426,7 @@ function card(name,s){
       <span class="st-${s.status}">${STATUS_LABEL[s.status]||s.status}</span></h2>
     <dl class="kv">
       <dt>数据年龄</dt><dd>${ageText(s.data_age_ms)}</dd>
-      <dt>观测时间</dt><dd>${s.observed_at_ms!=null?s.observed_at_ms+" (设备相对)":"—"}</dd>
+      <dt>观测时间</dt><dd>${s.observed_at_ms!=null?s.observed_at_ms+(s.time_quality==="device_relative"?" (设备相对)":""):"—"}</dd>
       <dt>接收时间</dt><dd>${fmt(s.received_at_ms)}</dd>
       <dt>时间质量</dt><dd>${s.time_quality||"—"}</dd>
       <dt>记录</dt><dd>${s.record_id||"—"}</dd>
