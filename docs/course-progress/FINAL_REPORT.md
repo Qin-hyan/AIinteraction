@@ -161,3 +161,12 @@ powershell scripts\start_services.ps1
 3. 完成第 9 周与第 16 周两轮任务测试，才有 W16 指标结论。
 4. 每周人工验证通过后**逐周 push**（Git 支持；远端历史仍为逐 commit）。
 5. 全部验证通过后再执行现场验收并签署，方可标记 `FULLY_ACCEPTED`。
+---
+
+## 11. 补充：Dashboard 接入与最终计数（2026-11-28 01:2x）
+
+- ESP32 Dashboard 已内嵌「🌐 多源观测」面板（Kconfig `OBS_API_URL`，占位符 3→4），`idf.py build` **PASS**（0x118bc0）。
+- 全量测试最终计数：**775 passed, 2 skipped**。
+- 人工待办累计 **30 项**（含 `HV-W10-03` Dashboard 真机验证）。
+- 分支链自检：W10→W18 全部 `merge-base` 通过；18 个 `STATE.md` 齐备。
+- 结论仍为 `PARTIALLY_ACCEPTED`：真机烧录验证、两轮任务测试、个人迁移、现场签署均由外部条件决定。

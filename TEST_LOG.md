@@ -1746,3 +1746,50 @@ idf.py build
 - 多源状态页与 API **尚未实现**，因此无浏览器端到端证据；
 - 无 GNSS 硬件，“位置”只能以 replay/synthetic 呈现，未做真实定位验证；
 - 全量套件稳定性（存在上述预存偶发失败）。
+---
+
+## 2026-11-28 W. Week 12–18 收口与 Dashboard 接入
+
+**分支**: 堆叠链 W12→W18；tip = `feature/week18-final-acceptance`
+
+### W.1 自动化（本次真实执行，按时间）
+
+| 时间(+08:00) | 命令 | 结果 |
+|---|---|---|
+| 01:05–01:07 | `pytest service/ --ignore=service/test_asr_whisper.py -q` | **772 passed, 2 skipped** |
+| 01:11 | `pytest service/test_service_launcher.py -q` | **32 passed** |
+| 01:13–01:13 | 全量（含 launcher 接入后） | **772 passed, 2 skipped** |
+| 01:16–01:17 | 全量（含 `/api/capabilities` 后） | **775 passed, 2 skipped** |
+| 01:19 | `node --check`（Dashboard 内嵌 JS） | **PASS** |
+| 01:20 | 三个 Dashboard UI 模块 | **30 passed** |
+| 01:22 | `idf.py build` | **PASS**，`week02-sensor-collect.bin` **0x118bc0**（63% 剩余） |
+| 01:24–01:25 | 全量（含 Dashboard 接入后） | **775 passed, 2 skipped** |
+
+增量：657（W11 收尾）→ 775。新增用例来自 W12–W18 各模块与 `/api/capabilities`、`/api/context` 路由。
+
+### W.2 构建
+
+`idf.py build` PASS。新增内嵌面板使固件从 0x1179c0 增至 0x118bc0（+4.6 KB），分区仍余 63%。
+
+### W.3 发现并修复的真实缺陷
+
+1. **内嵌 JS 引号被转义破坏**：生成 `+']'':'';` → `node --check` 报 `SyntaxError: Unexpected string`，修正为 `+']':'';`。
+2. **面板内联 `<script>` 导致解析截断**：测试提取器在首个 `</script>` 处结束，导致 23 个 UI 测试失败。
+   处理：`git checkout -- main/http_server.c` 回退重做，把 JS 并入主脚本区，**未放宽任何断言**。
+
+### W.4 测试更新的正当性
+
+- `placeholders[3] → [4]`：功能由 3 个占位符扩为 4 个（新增 `__OBS_API_URL__`），断言同步扩展并保留原有检查项。
+- 导航顺序新增 `obs-console`：新增面板属真实功能扩展。
+> 两处均为**随功能扩展**更新，不是为通过而放宽断言。
+
+### W.5 链完整性自检
+
+W10→W18 逐级 `merge-base --is-ancestor` 全部通过；18 个 `weeks/weekNN/STATE.md` 均存在且非空。
+W08 存在两个分支（`week08-vision-feedback` 已合并 / `week08-service-autostart` 未合并），属已知历史结构。
+
+### W.6 能证明 / 不能证明
+
+**能证明**：W12–W18 各层语义在真实 Python 3.11.7 / pytest 7.4.4 下通过；固件可编译；内嵌 JS 语法合法；服务端能力表与上下文接口在真实进程中可访问。
+
+**不能证明**：任何真机行为（未烧录、未识别课程设备）；两轮任务测试；个人迁移；现场验收；`/api/capabilities` 的结果未被真实用户解读。
