@@ -393,3 +393,35 @@ def test_capabilities_online_after_network_observation(running_server):
     )
     _, data, _ = get_json(base + "/api/capabilities")
     assert data["online"] is True
+
+def test_oversized_body_rejected_without_connection_abort(running_server):
+    """回归：早期实现在未读请求体时就响应并关闭连接，Windows 下客户端会收到 RST。
+
+    现在统一先排空请求体，超大请求应稳定返回 400 而不是抛 ConnectionAbortedError。
+    """
+    base, _ = running_server
+    big = json.dumps({"source": "accel", "source_kind": "live", "payload": {"x": "a" * (300 * 1024)}})
+    req = urllib.request.Request(
+        base + "/api/observations/ingest",
+        data=big.encode("utf-8"),
+        method="POST",
+        headers={"Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:  # noqa: S310
+            code = resp.status
+            body = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        code = exc.code
+        body = json.loads(exc.read().decode("utf-8"))
+    assert code == 400
+    assert body["error"] == "invalid_observation"
+
+
+def test_404_post_with_body_does_not_abort(running_server):
+    """回归：带请求体的 404 响应不得导致客户端连接被重置。"""
+    base, _ = running_server
+    for _ in range(5):
+        code, body = post_json(base + "/api/nope", {"k": "v" * 1000})
+        assert code == 404
+        assert body["error"] == "not_found"

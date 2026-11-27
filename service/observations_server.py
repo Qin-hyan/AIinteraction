@@ -483,6 +483,8 @@ class ObservationsHandler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("Connection", "close")
+        self.close_connection = True
         self._common_headers()
         self._apply_cors()
         self.end_headers()
@@ -493,6 +495,8 @@ class ObservationsHandler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("Connection", "close")
+        self.close_connection = True
         self._common_headers()
         self._apply_cors()
         self.end_headers()
@@ -502,13 +506,32 @@ class ObservationsHandler(BaseHTTPRequestHandler):
     def service(self) -> ObservationsService:
         return self.server.service  # type: ignore[attr-defined]
 
-    def _read_json(self) -> Any:
+    _MAX_BODY = 256 * 1024
+
+    def _drain_body(self) -> None:
+        """读取并缓存请求体；超限时只关闭连接，不再等待客户端发送。"""
+        if getattr(self, "_body_read", False):
+            return
+        self._body_read = True
         length = int(self.headers.get("Content-Length") or 0)
         if length <= 0:
-            raise DataSourceError("请求体为空")
-        if length > 256 * 1024:
+            self._body = b""
+            return
+        if length > self._MAX_BODY:
+            self.close_connection = True
+            self._body = b""
+            self._body_too_large = True
+            return
+        self._body = self.rfile.read(length)
+
+    def _read_json(self) -> Any:
+        self._drain_body()
+        if getattr(self, "_body_too_large", False):
             raise DataSourceError("请求体过大")
-        return json.loads(self.rfile.read(length).decode("utf-8"))
+        body = getattr(self, "_body", b"")
+        if not body:
+            raise DataSourceError("请求体为空")
+        return json.loads(body.decode("utf-8"))
 
     # ---- 路由 ----
 
@@ -550,6 +573,10 @@ class ObservationsHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         path = self.path.split("?", 1)[0]
+        # 先读完请求体再响应：未读体就关闭连接会让客户端收到 RST
+        # （Windows 上表现为 ConnectionAbortedError），这里统一先排空。
+        self._drain_body()
+
         if path == "/api/observations/ingest":
             try:
                 body = self._read_json()
