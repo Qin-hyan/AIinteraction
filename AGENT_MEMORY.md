@@ -326,3 +326,21 @@ IDLE → SUBMITTED → RECEIVED → COMPLETED / FAILED
 | `origin/main` | **`333a697`**（Merge PR #8，Week 07 已合并）——2026-10-21 核实 |
 | `feature/week08-vision-feedback` | **Week 08 已收尾**（基线 `origin/main` `333a697`；功能/固件提交 `861ae64`，文档收尾提交见 `git log -1`；已推送 `origin`，**未合并 main**）；W8-1 视觉结果契约 + W8-2 本地 DBCNN ONNX + W8-3 反馈闭环 + W8-4 并入 ESP32 Dashboard（API-only + 有边界 CORS/PNA）+ W8-5 中文化面板；视觉相关测试 Anaconda **238 passed/2 skipped**、隔离 venv 含真实推理 **240 passed**、`idf.py build` 成功；固件 `861ae64` 已烧录并由用户实机验收（TEST_LOG「P」「R」）；阈值校准、错误/未知样例对照、权重许可、稳定性列为后续补验 |
 | `integration/week06-followup` | ⚠️ **历史遗留冗余分支**（`ea04269`）：`git diff origin/main integration/week06-followup` **为空**，内容已完全包含于 `origin/main`。**不得作为开发基线**；是否删除由用户决定 |
+---
+
+## 工程经验：本地 HTTP 服务必须先读掉请求体再响应（2026-11-28）
+
+Windows 上，若 HTTP 服务在**未读取请求体**的情况下直接响应并关闭连接，客户端会收到 RST，
+在 Python 中表现为 `ConnectionAbortedError`（常见于 404、413、超大请求路径）。
+
+约定：
+1. 任何 `do_POST` 分支在返回错误码前，先把 `Content-Length` 指定的字节**读完并丢弃**；
+2. 超限请求也要在硬上限内排空（`observations_server`：接受 256 KB，排空上限 2 MB），
+   只有超过排空上限才允许直接断开；
+3. 响应可加 `Connection: close` 明确关闭语义。
+
+`service_launcher.py`（W08）早已按此实现；`service/observations_server.py`（W10）在 2026-11-28
+因该缺陷出现间歇性测试失败，已按同一约定修复并加回归测试。
+
+> 教训：这类失败容易被误判为「测试竞态」。判定方法——若失败总是出现在
+> 「带请求体 + 非 2xx 响应」的组合上，就是服务端协议缺陷，不是测试问题。

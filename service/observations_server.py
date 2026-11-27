@@ -507,6 +507,7 @@ class ObservationsHandler(BaseHTTPRequestHandler):
         return self.server.service  # type: ignore[attr-defined]
 
     _MAX_BODY = 256 * 1024
+    _DRAIN_LIMIT = 2 * 1024 * 1024
 
     def _drain_body(self) -> None:
         """读取并缓存请求体；超限时只关闭连接，不再等待客户端发送。"""
@@ -518,9 +519,18 @@ class ObservationsHandler(BaseHTTPRequestHandler):
             self._body = b""
             return
         if length > self._MAX_BODY:
-            self.close_connection = True
+            # 超限也要把请求体读掉再响应：半开连接会让 Windows 客户端收到 RST。
+            # 只在硬上限内丢弃，超过则只能断开。
             self._body = b""
             self._body_too_large = True
+            remaining = min(length, self._DRAIN_LIMIT)
+            while remaining > 0:
+                chunk = self.rfile.read(min(65536, remaining))
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+            if length > self._DRAIN_LIMIT:
+                self.close_connection = True
             return
         self._body = self.rfile.read(length)
 
