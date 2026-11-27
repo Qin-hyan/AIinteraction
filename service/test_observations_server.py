@@ -1,0 +1,320 @@
+"""Week 10 多源观测服务 — HTTP 与采集层测试。
+
+只验证可离线确认的行为：路由、状态码、来源血统强制、位置不可用、
+观测/接收时间分离、设备不可达时不伪造数据、CORS 白名单与回环绑定限制。
+真机链路需设备连接后单独验收。
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+import urllib.error
+import urllib.request
+
+import pytest
+
+from .observations_server import (
+    ObservationsService,
+    accel_observation_from_device,
+    allowed_origin,
+    create_server,
+    network_reachability_observation,
+)
+from .observations import SOURCE_ACCEL, SOURCE_LOCATION, SOURCE_NETWORK, DataSourceError, SourceKind
+
+
+@pytest.fixture()
+def running_server():
+    service = ObservationsService(device_url="", now_ms=100_000)
+    server = create_server("127.0.0.1", 0, service)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    host, port = server.server_address[:2]
+    try:
+        yield f"http://{host}:{port}", service
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+def get_json(url: str, *, headers: dict | None = None):
+    req = urllib.request.Request(url, headers=headers or {})
+    with urllib.request.urlopen(req, timeout=5) as resp:  # noqa: S310
+        return resp.status, json.loads(resp.read().decode("utf-8")), dict(resp.headers)
+
+
+def post_json(url: str, payload) -> tuple[int, dict]:
+    data = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(
+        url, data=data, method="POST", headers={"Content-Type": "application/json"}
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=5) as resp:  # noqa: S310
+            return resp.status, json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        return exc.code, json.loads(exc.read().decode("utf-8"))
+
+
+# ------------------------------------------------------------------ 服务层
+
+
+def test_service_state_reports_position_unavailable_without_location():
+    svc = ObservationsService(now_ms=10_000)
+    state = svc.state()
+    assert state["position_available"] is False
+    assert state["position_reason"]
+    assert state["sources"][SOURCE_ACCEL]["status"] == "not_attempted"
+    assert state["now_ms"] == 10_000
+
+
+def test_sources_endpoint_shape():
+    svc = ObservationsService(now_ms=5_000)
+    data = svc.sources()
+    assert set(data["sources"]) == {SOURCE_ACCEL, SOURCE_NETWORK, SOURCE_LOCATION}
+    assert data["sources"][SOURCE_NETWORK]["status"] == "not_attempted"
+
+
+def test_ingest_requires_explicit_source_kind():
+    svc = ObservationsService(now_ms=1_000)
+    with pytest.raises(DataSourceError, match="source_kind"):
+        svc.ingest_payload({"source": SOURCE_ACCEL, "payload": {"accel_x": 1}})
+
+
+def test_ingest_rejects_unknown_kind():
+    svc = ObservationsService(now_ms=1_000)
+    with pytest.raises(DataSourceError, match="未知 source_kind"):
+        svc.ingest_payload(
+            {"source": SOURCE_ACCEL, "source_kind": "guess", "payload": {}}
+        )
+
+
+def test_replay_location_does_not_enable_position():
+    svc = ObservationsService(now_ms=10_000)
+    svc.ingest_payload(
+        {
+            "source": SOURCE_LOCATION,
+            "source_kind": "replay",
+            "observed_at_ms": 9_000,
+            "payload": {"lat": 31.2, "lon": 121.5},
+        }
+    )
+    state = svc.state()
+    assert state["position_available"] is False
+    assert state["sources"][SOURCE_LOCATION]["source_kind"] == "replay"
+
+
+def test_synthetic_location_does_not_enable_position():
+    svc = ObservationsService(now_ms=10_000)
+    svc.ingest_payload(
+        {
+            "source": SOURCE_LOCATION,
+            "source_kind": "synthetic",
+            "observed_at_ms": 9_000,
+            "payload": {"lat": 0.0, "lon": 0.0},
+        }
+    )
+    assert svc.state()["position_available"] is False
+
+
+def test_accel_cannot_carry_position_via_api():
+    svc = ObservationsService(now_ms=1_000)
+    with pytest.raises(DataSourceError, match="位置字段"):
+        svc.ingest_payload(
+            {
+                "source": SOURCE_ACCEL,
+                "source_kind": "live",
+                "payload": {"accel_x": 1, "lat": 31.2},
+            }
+        )
+
+
+# ------------------------------------------------------------------ 采集层
+
+
+def test_device_payload_maps_to_relative_time_obs():
+    obs = accel_observation_from_device(
+        {"accel_x": 1, "accel_y": 2, "accel_z": 3, "observed_ms": 500, "record_id": "r1"},
+        now_ms=9_000,
+    )
+    assert obs.source == SOURCE_ACCEL
+    assert obs.source_kind is SourceKind.LIVE
+    assert obs.observed_at_ms == 500
+    assert obs.received_at_ms == 9_000
+    assert obs.time_quality.value == "device_relative"
+    assert obs.payload["accel_x"] == 1
+    assert obs.record_id == "r1"
+
+
+def test_device_payload_without_accel_is_failure_not_fabrication():
+    obs = accel_observation_from_device({"error": "sensor_absent"}, now_ms=1_000)
+    assert obs.ok is False
+    assert obs.error
+
+
+def test_non_mapping_device_payload_rejected():
+    with pytest.raises(DataSourceError):
+        accel_observation_from_device([], now_ms=1_000)  # type: ignore[arg-type]
+
+
+def test_network_unreachable_is_failed_observation():
+    obs = network_reachability_observation(reachable=False, now_ms=1_000, detail="timeout")
+    assert obs.ok is False
+    assert obs.error == "timeout"
+
+
+def test_network_reachable_is_live_success():
+    obs = network_reachability_observation(reachable=True, now_ms=1_000)
+    assert obs.ok and obs.source_kind is SourceKind.LIVE
+
+
+def test_poll_without_device_url_records_nothing():
+    svc = ObservationsService(device_url="", now_ms=1_000)
+    assert svc.poll_device() == []
+    assert svc.registry.history == ()
+
+
+def test_poll_unreachable_device_records_network_failure_only():
+    svc = ObservationsService(device_url="http://127.0.0.1:1", now_ms=1_000)
+    results = svc.poll_device()
+    assert len(results) == 1
+    assert results[0]["source"] == SOURCE_NETWORK
+    assert results[0]["ok"] is False
+    # 不得凭空产生惯性观测
+    assert svc.registry.latest(SOURCE_ACCEL) is None
+
+
+# ------------------------------------------------------------------ HTTP 层
+
+
+def test_index_serves_html(running_server):
+    base, _ = running_server
+    with urllib.request.urlopen(base + "/", timeout=5) as resp:  # noqa: S310
+        body = resp.read().decode("utf-8")
+        assert resp.status == 200
+        assert "text/html" in resp.headers["Content-Type"]
+    assert "多源观测状态" in body
+    assert "/api/observations/state" in body
+
+
+def test_health_endpoint(running_server):
+    base, _ = running_server
+    status, data, _ = get_json(base + "/health")
+    assert status == 200
+    assert data["status"] == "ok"
+    assert data["device_url_configured"] is False
+
+
+def test_state_route_returns_position_unavailable(running_server):
+    base, _ = running_server
+    status, data, _ = get_json(base + "/api/observations/state")
+    assert status == 200
+    assert data["position_available"] is False
+
+
+def test_ingest_post_then_state_reflects_it(running_server):
+    base, _ = running_server
+    code, body = post_json(
+        base + "/api/observations/ingest",
+        {
+            "source": SOURCE_ACCEL,
+            "source_kind": "live",
+            "observed_at_ms": 99_000,
+            "payload": {"accel_x": 5, "accel_y": 6, "accel_z": 7},
+        },
+    )
+    assert code == 201
+    assert body["source_kind"] == "live"
+
+    _, state, _ = get_json(base + "/api/observations/state")
+    assert state["sources"][SOURCE_ACCEL]["status"] == "success"
+    assert state["sources"][SOURCE_ACCEL]["data_age_ms"] == 1_000
+
+
+def test_ingest_missing_kind_is_400(running_server):
+    base, _ = running_server
+    code, body = post_json(
+        base + "/api/observations/ingest",
+        {"source": SOURCE_ACCEL, "payload": {"accel_x": 1}},
+    )
+    assert code == 400
+    assert body["error"] == "invalid_observation"
+
+
+def test_ingest_invalid_json_is_400(running_server):
+    base, _ = running_server
+    req = urllib.request.Request(
+        base + "/api/observations/ingest",
+        data=b"{not json",
+        method="POST",
+        headers={"Content-Type": "application/json"},
+    )
+    with pytest.raises(urllib.error.HTTPError) as exc:
+        urllib.request.urlopen(req, timeout=5)  # noqa: S310
+    assert exc.value.code == 400
+    assert json.loads(exc.value.read().decode())["error"] == "invalid_json"
+
+
+def test_post_unknown_path_is_404(running_server):
+    base, _ = running_server
+    code, body = post_json(base + "/api/nope", {})
+    assert code == 404
+    assert body["error"] == "not_found"
+
+
+def test_get_unknown_path_is_404(running_server):
+    base, _ = running_server
+    with pytest.raises(urllib.error.HTTPError) as exc:
+        urllib.request.urlopen(base + "/api/nope", timeout=5)  # noqa: S310
+    assert exc.value.code == 404
+
+
+def test_options_preflight_returns_204(running_server):
+    base, _ = running_server
+    req = urllib.request.Request(base + "/api/observations/state", method="OPTIONS")
+    with urllib.request.urlopen(req, timeout=5) as resp:  # noqa: S310
+        assert resp.status == 204
+
+
+# ------------------------------------------------------------------ 安全边界
+
+
+def test_origin_allowlist_echoes_loopback_only():
+    assert allowed_origin("http://127.0.0.1:8080") == "http://127.0.0.1:8080"
+    assert allowed_origin("http://localhost:3000") == "http://localhost:3000"
+    assert allowed_origin("http://192.168.1.50:8080") is None
+    assert allowed_origin("http://evil.example.com") is None
+    assert allowed_origin("null") is None
+    assert allowed_origin(None) is None
+
+
+def test_cors_header_only_for_loopback_origin(running_server):
+    base, _ = running_server
+    _, _, headers = get_json(
+        base + "/api/observations/state", headers={"Origin": "http://127.0.0.1:8080"}
+    )
+    assert headers.get("Access-Control-Allow-Origin") == "http://127.0.0.1:8080"
+    assert headers.get("Access-Control-Allow-Origin") != "*"
+
+    _, _, headers2 = get_json(
+        base + "/api/observations/state", headers={"Origin": "http://evil.example.com"}
+    )
+    assert "Access-Control-Allow-Origin" not in headers2
+
+
+def test_non_loopback_bind_rejected():
+    with pytest.raises(ValueError, match="回环"):
+        create_server("0.0.0.0", 0)
+
+
+def test_private_network_access_header_echoed_for_loopback(running_server):
+    base, _ = running_server
+    _, _, headers = get_json(
+        base + "/api/observations/state",
+        headers={
+            "Origin": "http://127.0.0.1:8080",
+            "Access-Control-Request-Private-Network": "true",
+        },
+    )
+    assert headers.get("Access-Control-Allow-Private-Network") == "true"
