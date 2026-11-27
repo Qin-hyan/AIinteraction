@@ -229,9 +229,15 @@
 | 单元3 | **Week 07** | **按需获取一张环境图像** | ✅ 已由 PR #8 合并至 `origin/main` `333a697`；按需抓拍、四态反馈、画面可用性、最少保留已实机验收；真实取帧失败 `failed` 样例待补 |
 | | **Week 08** | **把视觉推理结果变成可理解反馈** | ✅ 已收尾（分支 `feature/week08-vision-feedback`；功能/固件提交 `861ae64`，文档收尾提交见 `git log -1`；已推送，**未合并 main**）；真实 DBCNN 推理 + 结构化拒识 + 重采/人工纠正 + Dashboard 中文化面板，W8-4/W8-5 已实机验收；阈值校准等列为后续补验 |
 | | **Week 09** | **用视觉事件触发一次主动询问** | 🟢 **开发完成**（分支 `feature/week09-proactive-vision-event`，HEAD `35f3718`；已推送 `origin`，**未合并 main**）；事件层 + 服务 API + Dashboard 主动询问面板已实现；视觉全套 **137 passed, 1 skipped**、Dashboard **7 passed**；构建与 COM10 烧录通过；⏳ 人工体验验收、首轮完整任务测试待完成（见 `docs/course-progress/HUMAN_VERIFICATION.md`） |
-| 单元4 | Week 10-12 | 多源上下文与状态推断 | ⏳ 未开始 |
-| 单元5 | Week 13-15 | 边云协作与韧性通信 | ⏳ 未开始 |
-| 单元6 | Week 16-18 | 体验检验、改进与结课交付 | ⏳ 未开始 |
+| | **Week 10** | **区分传感器观测与当前状态** | 🟢 开发完成（`feature/week10-multisource-observation`，`1cdc41f`，未合并 main）；四态采集状态 + 来源血统 + 数据年龄 + 多源状态页/API；⏳ 真机复验待做 |
+| | **Week 11** | **根据多源证据组织交互上下文** | 🟢 开发完成（`feature/week11-context-assembly`，`7468241`）；三层上下文 + 规则版本 + 冲突 + 追问；`GET /api/context`；⏳ 人工可读性验收待做 |
+| 单元4 | **Week 12** | **让用户纠错影响后续提醒** | 🟢 开发完成（`feature/week12-user-correction`，`0509a2b`）；五动作 + 去重 + 冷却 + 版本回退；⏳ 真实事件验收待做 |
+| 单元5 | **Week 13** | **连接目标端推理与联网服务** | 🟢 开发完成（`feature/week13-ondevice-inference`，`e3e95fc`）；运行位置标注 + 离线降级；⏳ 断网/设备端验收待做 |
+| | **Week 14** | **断网时明确告知，恢复后正确补传** | 🟢 开发完成（`feature/week14-offline-resilience`，`744d419`）；五态投递 + 补传保留原时间 + 队列满显式丢弃；⏳ 真实断网验收待做 |
+| | **Week 15** | **处理重复、迟到与过期任务** | 🟢 开发完成（`feature/week15-task-resilience`，`9efeb6f`）；取消优先级 + 过期清扫 + 超时≠失败；⏳ 异常注入验收待做 |
+| 单元6 | **Week 16** | **用任务与运行数据检验体验** | 🟢 指标层完成（`feature/week16-usability-testing`，`0ac38ec`）；⛔ **两轮任务测试未执行，无数据** |
+| | **Week 17** | **完成改进与个人项目迁移** | 🟢 发布索引完成（`feature/week17-release-migration`，`7a1cf28`）；⛔ **个人迁移未执行**（`release_ready=False`） |
+| | **Week 18** | **现场验收与联合复盘** | 🟢 验收判定层完成（`feature/week18-final-acceptance`，`ba125d9`）；⛔ **现场验收未执行、未签署** → 课程不能标记 `FULLY_ACCEPTED` |
 
 ---
 

@@ -513,3 +513,53 @@ IDLE → SUBMITTED(已提交·已受理) → RECEIVED(设备已接收)
 ---
 
 *ESP32-S3-EYE v2.2 · ESP-IDF v5.4.3 · QMA6100P 三轴加速度计 · OV2640 摄像头 · 18 周课程项目*
+
+---
+
+## 多源观测状态页（Week 10–12 新增）
+
+Week 10–12 新增本地多源观测服务，把「原始观测 / 派生状态 / 交互决策」三层与提醒偏好暴露为本地页面与 API。
+**仅监听回环地址**，不依赖云端。
+
+```powershell
+# 启动（默认 127.0.0.1:8095）
+python -m service.observations_server --port 8095
+
+# 可选：接入真实设备，轮询 /api/observation/last
+python -m service.observations_server --port 8095 --device-url http://<设备IP>
+```
+
+| 路由 | 说明 |
+|---|---|
+| `GET /` | 多源状态页（3 s 自刷新，来源徽标 + 四态 + 数据年龄） |
+| `GET /health` | 存活与配置 |
+| `GET /api/observations/state` | 当前状态汇总（含 `position_available`） |
+| `GET /api/observations/sources` | 逐来源状态 |
+| `POST /api/observations/ingest` | 写入观测，**必须显式 `source_kind`** |
+| `GET /api/context` | 三层上下文 + `explain`（已知事实 / 待确认 / 冲突） |
+
+**必须遵守的数据边界**
+
+- QMA6100P 是**惯性传感器，不是 GPS**；携带位置字段会被拒绝。
+- `replay` / `synthetic` 数据**永远不会**使位置变为「可用」。
+- 本机无真实定位源时，接口明确返回 `position_available=false` 与原因。
+- 数据年龄按**观测时间**计算；补传只改接收时间，不改观测时间。
+- 采集失败**不会**被旧观测掩盖，状态仍为 `failed`。
+
+### 新增模块
+
+| 模块 | 周 | 职责 |
+|---|---|---|
+| `service/observations.py` | W10 | 四态 / 来源血统 / 数据年龄 / 拒绝位置伪造 |
+| `service/observations_server.py` | W10–11 | 状态页 + HTTP API |
+| `service/context_assembly.py` | W11 | 三层上下文、规则版本、冲突 |
+| `service/reminder_prefs.py` | W12 | 确认/纠正/忽略/稍后/恢复默认 + 版本回退 |
+| `service/capability_router.py` | W13 | 运行位置标注、离线降级 |
+| `service/offline_queue.py` | W14 | 五态投递、补传、队列满显式丢弃 |
+| `service/task_resilience.py` | W15 | 去重、取消优先级、过期清扫 |
+| `service/usability_metrics.py` | W16 | 完成率/理解率/恢复率、小样本限制 |
+| `service/release_index.py` | W17 | 发布候选索引、迁移登记 |
+| `service/acceptance.py` | W18 | 证据分级验收判定 |
+
+> 以上模块均有对应 `service/test_*.py`。全量测试：
+> `python -m pytest service/ --ignore=service/test_asr_whisper.py -q`（2026-11-28 实测 **772 passed, 2 skipped**）。
