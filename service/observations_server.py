@@ -285,6 +285,16 @@ class ObservationsService:
             },
         }
 
+    def context(self) -> dict[str, Any]:
+        """Week 11：三层上下文（原始观测 / 派生状态 / 交互决策）。"""
+        from .context_assembly import ContextAssembler
+
+        now = self.now_ms()
+        assembly = ContextAssembler(self.registry).assemble(now)
+        data = assembly.to_dict()
+        data["explain"] = assembly.explain()
+        return data
+
 
 def obs_to_json(obs: Observation) -> dict[str, Any]:
     return {
@@ -470,6 +480,9 @@ class ObservationsHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/observations/sources":
             self._send_json(200, self.service.sources())
+            return
+        if path == "/api/context":
+            self._send_json(200, self.service.context())
             return
         self._send_json(404, {"error": "not_found", "path": path})
 

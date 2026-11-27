@@ -335,3 +335,29 @@ def test_private_network_access_header_echoed_for_loopback(running_server):
         },
     )
     assert headers.get("Access-Control-Allow-Private-Network") == "true"
+
+def test_context_route_exposes_three_layers(running_server):
+    base, _ = running_server
+    status, data, _ = get_json(base + "/api/context")
+    assert status == 200
+    assert data["rule_version"].startswith("w11-rules")
+    assert "observations" in data and "derived" in data
+    assert "explain" in data and "known" in data["explain"]
+    # 无定位源时不得出现当前位置事实
+    assert not any(f["key"] == "current_position" for f in data["facts"])
+
+
+def test_context_route_after_replay_still_no_current_position(running_server):
+    base, _ = running_server
+    post_json(
+        base + "/api/observations/ingest",
+        {
+            "source": "location",
+            "source_kind": "replay",
+            "observed_at_ms": 99_000,
+            "payload": {"lat": 31.2, "lon": 121.5},
+        },
+    )
+    _, data, _ = get_json(base + "/api/context")
+    assert not any(f["key"] == "current_position" for f in data["facts"])
+    assert any(f["key"] == "historical_position_sample" for f in data["facts"])
