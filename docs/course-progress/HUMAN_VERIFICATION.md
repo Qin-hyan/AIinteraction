@@ -307,7 +307,7 @@
 
 | 日期 | 变更 |
 |---|---|
-| 2026-11-11 | 初始化：从 `PROJECT_STATE.md`、`weeks/week05..09/STATE.md`、`TEST_LOG.md` 汇总 15 项未闭环人工待办；确认 W03/W06/W07/W08 已验收项留档 |
+| 2026-11-11 | 初始化：从 `PROJECT_STATE.md`、W05–W09 的 `weeks/weekNN/STATE.md`、`TEST_LOG.md` 汇总 15 项未闭环人工待办；确认 W03/W06/W07/W08 已验收项留档 |
 
 ---
 
