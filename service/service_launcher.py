@@ -85,6 +85,12 @@ KNOWN_SERVICES: dict[str, dict[str, Any]] = {
         "port": 8090,
         "log_name": "vision-8090.log",
     },
+    "observations": {
+        "module": "service.observations_server",
+        "health_path": "/health",
+        "port": 8095,
+        "log_name": "observations-8095.log",
+    },
 }
 
 
@@ -972,6 +978,8 @@ def _console_html(launcher: Launcher, port: int) -> str:
         "<span id=\"voice\">检查中…</span></div>"
         "<div class=\"kv\"><span>视觉反馈服务</span>"
         "<span id=\"vision\">检查中…</span></div>"
+        "<div class=\"kv\"><span>多源观测服务</span>"
+        "<span id=\"observations\">检查中…</span></div>"
         "<div class=\"kv\"><span>启动器端口</span><span>" + str(port) + "</span></div></div>"
         "<div class=\"card\"><b>受管服务</b><ul>" + rows + "</ul>"
         "<button onclick=\"act('ensure')\">启动/检查全部</button>"
@@ -986,14 +994,14 @@ def _console_html(launcher: Launcher, port: int) -> str:
         "if(s==='starting')return ['启动中','warn'];if(s==='stopped')return ['未运行','warn'];"
         "if(s==='port_conflict')return ['端口冲突','err'];return ['异常: '+s,'err']}"
         "function render(list){var m={};for(var i=0;i<list.length;i++)m[list[i].name]=list[i];"
-        "['voice','vision'].forEach(function(n){var e=document.getElementById(n);if(!e)return;"
+        "['voice','vision','observations'].forEach(function(n){var e=document.getElementById(n);if(!e)return;"
         "var r=m[n]||{};var l=label(r.state);e.textContent=l[0];e.className=l[1];});}"
         "function refresh(){fetch('/api/services').then(function(r){return r.json();})"
         ".then(function(d){render(d.services||[]);}).catch(function(){});}"
         "function act(what){var reqs=[];"
         "if(what==='ensure'){reqs.push(fetch('/api/services/ensure',{method:'POST',"
         "headers:{'Content-Type':'application/json'},body:'{}'}));}"
-        "else{['voice','vision'].forEach(function(n){reqs.push(fetch('/api/services/'+n+'/'+what,"
+        "else{['voice','vision','observations'].forEach(function(n){reqs.push(fetch('/api/services/'+n+'/'+what,"
         "{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}));});}"
         "Promise.all(reqs).then(function(){refresh();})"
         ".catch(function(e){document.getElementById('msg').textContent='操作失败: '+e.message;});}"
