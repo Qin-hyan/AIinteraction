@@ -645,3 +645,34 @@ def test_allowed_origin_boundary() -> None:
     assert sl.allowed_origin("http://127.0.0.1?q=1") is None
     assert sl.allowed_origin("null") is None
     assert sl.allowed_origin(None) is None
+
+
+def test_obs_proxy_returns_503_when_service_down(http_launcher) -> None:
+    """观测服务未运行时，代理必须给可读的 503，而不是 404 或空白。"""
+    base, _launcher, _port = http_launcher
+    status, headers, body = request(base, "/obs/api/observations/state")
+    assert status == 503
+    payload = json.loads(body)
+    assert payload["error"] in {"observations_unavailable", "observations_not_configured"}
+    assert "多源观测服务" in payload["message"] or "未配置" in payload["message"]
+
+
+def test_obs_proxy_is_routed_not_404(http_launcher) -> None:
+    """确认 /obs 前缀已被路由（区别于未知路径的 not_found）。"""
+    base, _launcher, _port = http_launcher
+    status, _headers, body = request(base, "/obs/health")
+    assert status in (200, 503)
+    payload = json.loads(body)
+    assert payload.get("error") != "not_found"
+
+
+def test_console_page_contains_observation_section(http_launcher) -> None:
+    """合并后的单一控制台必须包含多源观测区块与代理路径。"""
+    base, _launcher, _port = http_launcher
+    status, _headers, body = request(base, "/")
+    assert status == 200
+    html = body.decode("utf-8")
+    assert "多源观测与当前状态" in html
+    assert "/obs/api/observations/state" in html
+    assert "/obs/api/capabilities" in html
+    assert "唯一的本机控制台" in html

@@ -35,7 +35,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from http.client import HTTPConnection
+from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Iterable, Optional
@@ -51,6 +51,7 @@ ENV_ALLOWED_ORIGINS = "LAUNCHER_ALLOWED_ORIGINS"
 ENV_MODEL_PATH = "VISION_DBCNN_MODEL_PATH"
 ENV_DEVICE_URL = "VISION_DEVICE_BASE_URL"
 
+DRAIN_LIMIT_BYTES = 2 * 1024 * 1024
 MAX_BODY_BYTES = 8192
 HTTP_TIMEOUT = 1.2
 START_TIMEOUT = 20.0
@@ -768,16 +769,26 @@ class LauncherHandler(BaseHTTPRequestHandler):
         return payload
 
     def _discard_small_body(self) -> None:
-        """丢弃小型请求体，避免服务器在客户端仍发送时关闭连接导致 RST。"""
+        """丢弃请求体，避免服务器在客户端仍发送时关闭连接导致 RST。
+
+        注意：**超限请求也必须排空**（在硬上限内），否则响应 413 后关闭连接
+        会让 Windows 客户端收到 RST（测试表现为 ConnectionAbortedError）。
+        """
         try:
             length = int(self.headers.get("Content-Length") or "0")
         except ValueError:
             return
-        if 0 < length <= MAX_BODY_BYTES:
-            try:
-                self.rfile.read(length)
-            except OSError:
-                pass
+        if length <= 0:
+            return
+        remaining = min(length, DRAIN_LIMIT_BYTES)
+        try:
+            while remaining > 0:
+                chunk = self.rfile.read(min(65536, remaining))
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+        except OSError:
+            pass
 
     def do_OPTIONS(self) -> None:  # noqa: N802
         self.send_response(204)
@@ -833,6 +844,9 @@ class LauncherHandler(BaseHTTPRequestHandler):
                 status = self.launcher.status(name)
                 self._send_json(200, {"ok": True, "service": self._public_service(status)})
                 return
+            if path == "/obs" or path.startswith("/obs/"):
+                self._proxy_observations(path[len("/obs") :] or "/")
+                return
             self._send_error_json(404, "not_found", "未知路径")
         except UnknownServiceError as exc:
             self._send_error_json(404, "unknown_service", str(exc))
@@ -841,6 +855,45 @@ class LauncherHandler(BaseHTTPRequestHandler):
         except Exception:  # noqa: BLE001 - 兜底不泄露堆栈
             LOGGER.exception("GET %s 失败", path)
             self._send_error_json(500, "internal_error", "启动器内部错误")
+
+    def _proxy_observations(self, subpath: str) -> None:
+        """把多源观测服务（8095）代理到本控制台，实现「只有一个控制台」。
+
+        同源代理的好处：浏览器不需要跨端口请求，也就不需要 CORS/PNA；
+        观测服务未启动时返回 503 并给可读提示，而不是让页面静默空白。
+        """
+        spec = getattr(self.launcher, "_specs", {}).get("observations")
+        if spec is None:
+            self._send_error_json(503, "observations_not_configured", "启动器未配置多源观测服务")
+            return
+        target = subpath if subpath.startswith("/") else "/" + subpath
+        try:
+            conn = HTTPConnection(spec.check_host, spec.port, timeout=5)
+            conn.request("GET", target)
+            resp = conn.getresponse()
+            body = resp.read()
+            content_type = resp.getheader("Content-Type") or "application/json; charset=utf-8"
+            status = resp.status
+        except (OSError, HTTPException):
+            self._send_error_json(
+                503,
+                "observations_unavailable",
+                "多源观测服务未运行（127.0.0.1:8095）。可在上方点「启动/检查服务」。",
+            )
+            return
+        finally:
+            try:
+                conn.close()  # type: ignore[possibly-undefined]
+            except Exception:  # noqa: BLE001
+                pass
+
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self._apply_cors_headers()
+        self.end_headers()
+        self.wfile.write(body)
 
     def do_POST(self) -> None:  # noqa: N802
         path = urlsplit(self.path).path
@@ -986,9 +1039,17 @@ def _console_html(launcher: Launcher, port: int) -> str:
         "<button class=\"ghost\" onclick=\"act('restart')\">重启全部</button>"
         "<div id=\"msg\" class=\"sub\" style=\"margin-top:10px\"></div></div>"
         "<div class=\"card\"><b>说明</b><p class=\"sub\" style=\"margin:8px 0 0\">"
-        "本页不是 ESP32 仪表盘。启动器只负责拉起本机 Python 服务；"
-        "语音与视觉功能仍在原有面板中使用。关闭启动器不会自动停止已启动的服务。"
+        "本页是<b>唯一的本机控制台</b>：服务状态、多源观测、能力表都在这里，无需再开第二个页面。"
+        "ESP32 设备自身的仪表盘仍在设备 IP 上，不在此页。关闭启动器不会自动停止已启动的服务。"
         "</p></div>"
+        "<div class=\"card\"><b>多源观测与当前状态</b>"
+        "<div class=\"sub\" id=\"obsHead\" style=\"margin:6px 0 0\">读取中…</div>"
+        "<div class=\"kv\"><span>位置</span><span id=\"obsPos\">—</span></div>"
+        "<div class=\"kv\"><span>陈旧阈值</span><span id=\"obsStale\">—</span></div>"
+        "<div class=\"kv\"><span>规则版本</span><span id=\"obsRule\">—</span></div>"
+        "<ul id=\"obsList\" style=\"margin:8px 0 0;padding-left:18px\"></ul>"
+        "<div class=\"sub\" id=\"obsNote\" style=\"margin-top:6px\"></div>"
+        "<div class=\"sub\" id=\"obsCaps\" style=\"margin-top:6px\"></div></div>"
         "<script>"
         "function label(s){if(s==='running'||s==='running_external')return ['运行中','ok'];"
         "if(s==='starting')return ['启动中','warn'];if(s==='stopped')return ['未运行','warn'];"
@@ -1006,6 +1067,42 @@ def _console_html(launcher: Launcher, port: int) -> str:
         "Promise.all(reqs).then(function(){refresh();})"
         ".catch(function(e){document.getElementById('msg').textContent='操作失败: '+e.message;});}"
         "refresh();setInterval(refresh,5000);"
+        "/* ==== 多源观测（经启动器 /obs 代理，同源，无需 CORS） ==== */"
+        "var OBS_ST={success:'成功',stale:'陈旧',failed:'失败',not_attempted:'未尝试'};"
+        "var OBS_KIND={live:'实时',replay:'回放',synthetic:'合成'};"
+        "var OBS_NAME={accel:'惯性加速度',network:'网络可达性',location:'定位'};"
+        "function obsAge(ms){if(ms===null||ms===undefined)return '—';"
+        "if(ms<1000)return ms+' ms';if(ms<60000)return (ms/1000).toFixed(1)+' s';"
+        "if(ms<86400000)return Math.floor(ms/60000)+' min';"
+        "return Math.floor(ms/86400000)+' 天';}"
+        "function obsSet(id,txt){var e=document.getElementById(id);if(e)e.textContent=txt;}"
+        "function obsRender(d){var list=document.getElementById('obsList');"
+        "obsSet('obsPos',d.position_available?'可用':'不可用');"
+        "obsSet('obsStale',Math.round((d.stale_after_ms||0)/1000)+' s');"
+        "var h='';var ks=Object.keys(d.sources||{});"
+        "for(var i=0;i<ks.length;i++){var k=ks[i],s=d.sources[k];"
+        "var kind=s.source_kind?(' · '+OBS_KIND[s.source_kind]):'';"
+        "h+='<li>'+(OBS_NAME[k]||k)+kind+'：<b>'+(OBS_ST[s.status]||s.status)+'</b>';"
+        "h+='（年龄 '+obsAge(s.data_age_ms)+'）';"
+        "if(s.last_error)h+=' <span class=\"err\">'+s.last_error+'</span>';h+='</li>';}"
+        "if(list)list.innerHTML=h;"
+        "obsSet('obsHead','各来源独立状态（数据年龄按观测时间计算）');"
+        "obsSet('obsNote',d.position_available?'':(d.position_reason||''));"
+        "fetch('/obs/api/context').then(function(r){return r.json();})"
+        ".then(function(c){obsSet('obsRule',c.rule_version||'—');}).catch(function(){});"
+        "fetch('/obs/api/capabilities').then(function(r){return r.json();})"
+        ".then(function(c){var s=c.summary||{};var t='在线：'+(c.online?'是':'否')"
+        "+' · 设备端已验：'+((s.device_verified||[]).join('、')||'—')"
+        "+' · 近端边缘：'+((s.near_edge_only||[]).join('、')||'—');"
+        "obsSet('obsCaps',t);}).catch(function(){});}"
+        "function obsRefresh(){fetch('/obs/api/observations/state',{cache:'no-store'})"
+        ".then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})"
+        ".then(obsRender)"
+        ".catch(function(){obsSet('obsHead','多源观测服务未运行');"
+        "obsSet('obsNote','点上方「启动/检查全部」即可启动（端口 8095）。');"
+        "var l=document.getElementById('obsList');if(l)l.innerHTML='';"
+        "obsSet('obsPos','—');obsSet('obsRule','—');obsSet('obsCaps','');});}"
+        "obsRefresh();setInterval(obsRefresh,8000);"
         "</script></body></html>"
     )
 
