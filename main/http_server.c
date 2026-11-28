@@ -260,7 +260,7 @@ static const char INDEX_HTML[] =
 ".gal-slider{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:14px;margin-top:12px;scroll-behavior:smooth;-webkit-overflow-scrolling:touch;padding-bottom:6px}"
 ".gal-slider::-webkit-scrollbar{height:6px}.gal-slider::-webkit-scrollbar-thumb{background:#30363d;border-radius:3px}"
 ".gal-slide{flex:0 0 100%;scroll-snap-align:center;min-width:100%}"
-".gal-slide .gal-card img{height:auto;max-height:440px;object-fit:contain;background:#010409}"
+".gal-slide .gal-card img{width:100%;height:auto;max-height:none;object-fit:contain;background:#010409}"
 ".gal-nav{display:flex;align-items:center;gap:10px;margin-top:12px;flex-wrap:wrap}"
 ".gal-nav .gal-count{color:#8b949e;font-size:.8em;margin-left:auto;font-variant-numeric:tabular-nums}"
 ".voice-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0}"
