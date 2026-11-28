@@ -299,6 +299,7 @@ static const char INDEX_HTML[] =
 "<nav class=\"topnav\" id=\"topnav\"><span class=\"brand\">ESP32-S3-EYE<span class=\"brand-sub\">AI 交互原型 · Week 09</span></span>"
 "<a class=\"act\" href=\"#service-hub\">⚙️ 运行环境</a>"
 "<a href=\"#obs-console\">🌐 多源观测</a>"
+"<a href=\"#weeks-overview\">📊 18 周总览</a>"
 "<a href=\"#collect-console\">📡 控制中心</a><a href=\"#live-monitor\">📐 实时数据</a>"
 "<a href=\"#camera-console\">📷 图像采集</a><a href=\"#auto-cap-panel\">⏱ 自动抓拍</a><a href=\"#gallery-panel\">🖼 照片画廊</a><a href=\"#voice-panel\">🎙 语音</a>"
 "<a href=\"#vision-panel\">🔍 视觉反馈</a><a href=\"#evidence-log\">📋 报文监视</a></nav>"
@@ -326,6 +327,16 @@ static const char INDEX_HTML[] =
 "<button class=\"act-btn ghost\" onclick=\"obsOpenPage()\">🌐 打开多源状态页</button></div>"
 "<div class=\"svc-grid\" id=\"obsGrid\" style=\"margin-top:12px\"></div>"
 "<div class=\"hint\" id=\"obsNote\"></div>"
+"</div></div>"
+"<div class=\"card\" id=\"weeks-overview\"><h2>📊 18 周总览<span class=\"panel-badge\" id=\"weeksBadge\">本地 8095</span></h2><div class=\"card-body\">"
+"<div class=\"hint\">全部 18 周的研发 / 自动化测试 / 人工验收 / Git 四个维度。"
+"<b>测试为历史记录，人工验收多数未完成</b>；课程结论为 PARTIALLY_ACCEPTED。</div>"
+"<div class=\"actions\" style=\"margin-top:10px\">"
+"<button class=\"act-btn ghost\" onclick=\"weeksRefresh()\">🔄 刷新总览</button></div>"
+"<table class=\"log\" style=\"margin-top:10px;width:100%\"><thead><tr>"
+"<th>周</th><th>主题</th><th>研发</th><th>测试</th><th>人工</th><th>Git</th><th>备注</th>"
+"</tr></thead><tbody id=\"weeksBody\"><tr><td colspan=\"7\" class=\"mut\">读取中…</td></tr></tbody></table>"
+"<div class=\"hint\" id=\"weeksNote\"></div>"
 "</div></div>"
 "<div class=\"card\" id=\"collect-console\"><h2>📡 远程采集控制台<span class=\"panel-badge\" id=\"taskBadge\">手动指令 v2.0</span></h2><div class=\"card-body\">"
 "<div class=\"infostrip\">"
@@ -821,6 +832,30 @@ static const char INDEX_HTML[] =
 "fetch(OBS_URL+'/api/context',{cache:'no-store'}).then(function(r){return r.json();}).then(function(c){document.getElementById('obsRule').textContent=c.rule_version||'—';}).catch(function(){});"
 "}).catch(function(){document.getElementById('obsNote').textContent='多源观测服务未运行（'+OBS_URL+'）。可在「运行环境」中启动，或执行 python -m service.observations_server';});}"
 "obsRefresh();setInterval(obsRefresh,10000);"
+"/* Week 01-18 总览 */"
+"var WK_DEV={DEV_COMPLETE:'完成',IN_PROGRESS:'进行中',NOT_STARTED:'未开始',BLOCKED:'阻塞'};"
+"var WK_TEST={PASS:'PASS',FAIL:'FAIL',PARTIAL:'PARTIAL',NOT_RUN:'未跑'};"
+"var WK_HUMAN={PASS:'PASS',FAIL:'FAIL',PARTIAL:'PARTIAL',NOT_VERIFIED:'未验证',NOT_REQUIRED:'不需要',BLOCKED:'阻塞'};"
+"var WK_GIT={MERGED:'已合并',PUSHED:'已推送',LOCAL_COMMITTED:'本地已提交',AWAITING_PUSH_AUTHORIZATION:'待授权',PR_PENDING:'PR 待审'};"
+"function wkCell(map,v){var t=(map&&map[v])||v||'—';var cls='';"
+"if(v==='PASS'||v==='MERGED'||v==='DEV_COMPLETE')cls=' style=\"color:#6ee7a8\"';"
+"else if(v==='NOT_VERIFIED'||v==='PARTIAL'||v==='LOCAL_COMMITTED')cls=' style=\"color:#f0c674\"';"
+"return '<td'+cls+'>'+t+'</td>';}"
+"function weeksRefresh(){fetch(OBS_URL+'/api/weeks',{cache:'no-store'})"
+".then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})"
+".then(function(d){var b=document.getElementById('weeksBody');var h='';"
+"for(var i=0;i<d.weeks.length;i++){var w=d.weeks[i];"
+"h+='<tr><td>W'+(w.week<10?'0':'')+w.week+'</td><td>'+w.title+'</td>';"
+"h+=wkCell(WK_DEV,w.dev)+wkCell(WK_TEST,w.test)+wkCell(WK_HUMAN,w.human)+wkCell(WK_GIT,w.git);"
+"h+='<td class=\"mut\">'+(w.note||'')+'</td></tr>';}"
+"if(b)b.innerHTML=h;"
+"document.getElementById('weeksBadge').textContent=d.total+' 周';"
+"document.getElementById('weeksNote').textContent=d.caveat||'';"
+"})"
+".catch(function(){var b=document.getElementById('weeksBody');"
+"if(b)b.innerHTML='<tr><td colspan=\"7\" class=\"mut\">多源观测服务未运行（'+OBS_URL+'）</td></tr>';"
+"document.getElementById('weeksBadge').textContent='不可用';});}"
+"weeksRefresh();setInterval(weeksRefresh,30000);"
 "var PC_LAUNCHER_URL=\"__PC_LAUNCHER_URL__\";var pcPolling=null,pcEnsureInFlight=false,pcDown=false;"
 "function pcEnabled(){return PC_LAUNCHER_URL&&PC_LAUNCHER_URL.indexOf('__')!==0;}"
 "function pcLabel(state){var m={running:'运行中',running_external:'运行中（外部启动）',starting:'启动中',stopped:'未运行',failed:'启动失败',port_conflict:'端口冲突',missing_python:'缺少解释器',unhealthy:'端口占用/未就绪'};return m[state]||state||'未知';}"
@@ -1044,14 +1079,14 @@ static esp_err_t root_handler(httpd_req_t *req)
     static const char *placeholders[4] = {
         "__VOICE_BROWSER_URL__",
         "__VISION_API_URL__",
-        "__PC_LAUNCHER_URL__",
         "__OBS_API_URL__",
+        "__PC_LAUNCHER_URL__",
     };
     const char *values[4] = {
         CONFIG_VOICE_BROWSER_URL,
         CONFIG_VISION_API_URL,
-        CONFIG_PC_LAUNCHER_URL,
         CONFIG_OBS_API_URL,
+        CONFIG_PC_LAUNCHER_URL,
     };
 
     size_t total = src_len;

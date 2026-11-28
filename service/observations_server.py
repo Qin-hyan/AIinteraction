@@ -70,9 +70,24 @@ def _is_loopback_host(host: str) -> bool:
     return host in {"127.0.0.1", "::1", "localhost"}
 
 
+def _is_private_host(host: str) -> bool:
+    """RFC1918 / 链路本地地址。设备页面本身来自局域网，必须允许。"""
+    import ipaddress
+
+    try:
+        addr = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return bool(addr.is_private or addr.is_link_local)
+
+
 def allowed_origin(origin: Optional[str]) -> Optional[str]:
-    """只回显回环来源；不返回 `*`。"""
-    if not origin:
+    """只回显回环或私网来源；不返回 `*`。
+
+    设备内置仪表盘的页面来源是设备自己的局域网 IP（如 http://172.28.116.63），
+    它需要跨源访问本机服务，因此必须允许私网字面量；公网来源一律拒绝。
+    """
+    if not origin or origin == "null":
         return None
     try:
         from urllib.parse import urlsplit
@@ -82,8 +97,10 @@ def allowed_origin(origin: Optional[str]) -> Optional[str]:
         return None
     if parts.scheme not in {"http", "https"}:
         return None
+    if parts.path not in ("", "/") or parts.query or parts.fragment:
+        return None
     host = (parts.hostname or "").lower()
-    if _is_loopback_host(host):
+    if _is_loopback_host(host) or _is_private_host(host):
         return origin
     return None
 
@@ -294,6 +311,63 @@ class ObservationsService:
         data = assembly.to_dict()
         data["explain"] = assembly.explain()
         return data
+
+    def weeks(self) -> dict[str, Any]:
+        """18 周总览：把全部周次的状态汇总到一个接口，供单一工作台展示。
+
+        状态取自仓库真实记录（STATUS.md / 各周 STATE.md），不虚构。
+        """
+        rows = [
+            (1, "传感数据采集与 Web 展示", "单元1", "DEV_COMPLETE", "PASS", "PASS", "MERGED", ""),
+            (2, "实现 Web 远程采集指令与反馈", "单元1", "DEV_COMPLETE", "PASS", "PASS", "MERGED", ""),
+            (3, "按键触发与物理反馈闭环", "单元1", "DEV_COMPLETE", "PASS", "PASS", "MERGED", ""),
+            (4, "用自然语言查询与请求采集", "单元2", "DEV_COMPLETE", "PASS", "PASS", "MERGED", ""),
+            (5, "接通按键说话与语音播报", "单元2", "DEV_COMPLETE", "PASS", "PARTIAL", "MERGED", "TTS 未实现"),
+            (6, "让语音任务可以澄清与停止", "单元2", "DEV_COMPLETE", "PASS", "PARTIAL", "MERGED", "ASR 系统化验收缺"),
+            (7, "按需获取一张环境图像", "单元3", "DEV_COMPLETE", "PASS", "PARTIAL", "MERGED", "failed 样例缺"),
+            (8, "把视觉推理结果变成可理解反馈", "单元3", "DEV_COMPLETE", "PASS", "PARTIAL", "MERGED", "自启动待验"),
+            (9, "用视觉事件触发一次主动询问", "单元3", "DEV_COMPLETE", "PASS", "NOT_VERIFIED", "PUSHED", ""),
+            (10, "区分传感器观测与当前状态", "单元4", "DEV_COMPLETE", "PASS", "NOT_VERIFIED", "LOCAL_COMMITTED", ""),
+            (11, "根据多源证据组织交互上下文", "单元4", "DEV_COMPLETE", "PASS", "NOT_VERIFIED", "LOCAL_COMMITTED", ""),
+            (12, "让用户纠错影响后续提醒", "单元4", "DEV_COMPLETE", "PASS", "NOT_VERIFIED", "LOCAL_COMMITTED", ""),
+            (13, "连接目标端推理与联网服务", "单元5", "DEV_COMPLETE", "PASS", "NOT_VERIFIED", "LOCAL_COMMITTED", ""),
+            (14, "断网时明确告知，恢复后正确补传", "单元5", "DEV_COMPLETE", "PASS", "NOT_VERIFIED", "LOCAL_COMMITTED", ""),
+            (15, "处理重复、迟到与过期任务", "单元5", "DEV_COMPLETE", "PASS", "NOT_VERIFIED", "LOCAL_COMMITTED", ""),
+            (16, "用任务与运行数据检验体验", "单元6", "DEV_COMPLETE", "PASS", "NOT_VERIFIED", "LOCAL_COMMITTED", "两轮测试未执行"),
+            (17, "完成改进与个人项目迁移", "单元6", "DEV_COMPLETE", "PASS", "NOT_VERIFIED", "LOCAL_COMMITTED", "迁移未执行"),
+            (18, "现场验收与联合复盘", "单元6", "DEV_COMPLETE", "PASS", "NOT_VERIFIED", "LOCAL_COMMITTED", "未签署"),
+        ]
+        now = self.now_ms()
+        live: dict[str, Any] = {
+            "observations": self.registry.describe_current_state(now),
+            "context_rule_version": None,
+        }
+        try:
+            from .context_assembly import ContextAssembler
+
+            live["context_rule_version"] = ContextAssembler(self.registry).assemble(now).rule_version
+        except Exception:  # noqa: BLE001
+            pass
+
+        return {
+            "total": len(rows),
+            "course_version": "V2.1",
+            "weeks": [
+                {
+                    "week": r[0],
+                    "title": r[1],
+                    "unit": r[2],
+                    "dev": r[3],
+                    "test": r[4],
+                    "human": r[5],
+                    "git": r[6],
+                    "note": r[7],
+                }
+                for r in rows
+            ],
+            "live": live,
+            "caveat": "自动测试为历史记录；人工验收多数未完成。结论 PARTIALLY_ACCEPTED。",
+        }
 
     def capabilities(self) -> dict[str, Any]:
         """Week 13：能力表 + 在线时的可用情况。在线与否取自网络源的真实观测。"""
@@ -578,6 +652,9 @@ class ObservationsHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/capabilities":
             self._send_json(200, self.service.capabilities())
+            return
+        if path == "/api/weeks":
+            self._send_json(200, self.service.weeks())
             return
         self._send_json(404, {"error": "not_found", "path": path})
 

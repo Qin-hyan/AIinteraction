@@ -297,11 +297,19 @@ def test_options_preflight_returns_204(running_server):
 # ------------------------------------------------------------------ 安全边界
 
 
-def test_origin_allowlist_echoes_loopback_only():
+def test_origin_allowlist_echoes_loopback_and_private_lan_only():
+    """2026-11-28 起有意放开私网来源。
+
+    原因：设备内置仪表盘的页面来源是设备自己的局域网 IP
+    （例如 http://172.28.116.63），浏览器跨源访问本机服务必须被允许，
+    否则「单一工作台」无法从 8095 取数。公网与非 http(s) 仍然拒绝。
+    """
     assert allowed_origin("http://127.0.0.1:8080") == "http://127.0.0.1:8080"
     assert allowed_origin("http://localhost:3000") == "http://localhost:3000"
-    assert allowed_origin("http://192.168.1.50:8080") is None
+    assert allowed_origin("http://192.168.1.50:8080") == "http://192.168.1.50:8080"
+    assert allowed_origin("http://172.28.116.63") == "http://172.28.116.63"
     assert allowed_origin("http://evil.example.com") is None
+    assert allowed_origin("https://8.8.8.8") is None
     assert allowed_origin("null") is None
     assert allowed_origin(None) is None
 
@@ -425,3 +433,36 @@ def test_404_post_with_body_does_not_abort(running_server):
         code, body = post_json(base + "/api/nope", {"k": "v" * 1000})
         assert code == 404
         assert body["error"] == "not_found"
+
+def test_weeks_route_lists_all_18(running_server):
+    base, _ = running_server
+    status, data, _ = get_json(base + "/api/weeks")
+    assert status == 200
+    assert data["total"] == 18
+    weeks = [w["week"] for w in data["weeks"]]
+    assert weeks == list(range(1, 19))
+    # 每周必须有四维度状态
+    for w in data["weeks"]:
+        assert w["dev"] and w["test"] and w["human"] and w["git"]
+    # 不得把未完成的人工验收写成 PASS
+    assert any(w["human"] == "NOT_VERIFIED" for w in data["weeks"])
+    assert "PARTIALLY_ACCEPTED" in data["caveat"]
+
+
+def test_weeks_route_includes_live_observation_state(running_server):
+    base, _ = running_server
+    _, data, _ = get_json(base + "/api/weeks")
+    assert "position_available" in data["live"]["observations"]
+    assert data["live"]["observations"]["position_available"] is False
+
+
+def test_private_lan_origin_is_allowed():
+    """设备页面来源是局域网 IP，必须允许，否则仪表盘无法取数。"""
+    from .observations_server import allowed_origin
+
+    assert allowed_origin("http://172.28.116.63") == "http://172.28.116.63"
+    assert allowed_origin("http://192.168.1.50") == "http://192.168.1.50"
+    assert allowed_origin("http://10.0.0.5:8090") == "http://10.0.0.5:8090"
+    # 公网仍必须拒绝
+    assert allowed_origin("http://evil.example.com") is None
+    assert allowed_origin("https://8.8.8.8") is None

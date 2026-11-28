@@ -90,6 +90,7 @@ def test_nav_order_matches_page_order() -> None:
     assert hrefs == [
         "service-hub",
         "obs-console",
+        "weeks-overview",
         "collect-console",
         "live-monitor",
         "camera-console",
@@ -188,3 +189,24 @@ def test_embedded_javascript_passes_node_check(tmp_path: Path) -> None:
         check=False,
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_placeholder_arrays_follow_document_order() -> None:
+    """模板替换是「顺序扫描」：数组顺序必须与占位符在页面中的出现顺序一致。
+
+    历史缺陷（2026-11-28）：__OBS_API_URL__ 在文档中早于 __PC_LAUNCHER_URL__，
+    但数组顺序相反，导致顺序扫描跳过 OBS 占位符，设备页面显示字面量。
+    """
+    source = HTTP_SERVER_C.read_text(encoding="utf-8")
+    block = re.search(r"static const char \*placeholders\[\d+\] = \{(.*?)\};", source, re.S)
+    assert block, "未找到 placeholders 数组"
+    order = re.findall(r'"(__[A-Z_]+__)"', block.group(1))
+    assert len(order) >= 4
+
+    page = _page()
+    positions = {token: page.find(token) for token in order}
+    missing = [t for t, pos in positions.items() if pos < 0]
+    assert not missing, f"页面中缺少占位符: {missing}"
+
+    by_document = sorted(order, key=lambda token: positions[token])
+    assert order == by_document, f"数组顺序 {order} 与文档顺序 {by_document} 不一致"
