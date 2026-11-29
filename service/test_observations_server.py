@@ -466,3 +466,122 @@ def test_private_lan_origin_is_allowed():
     # 公网仍必须拒绝
     assert allowed_origin("http://evil.example.com") is None
     assert allowed_origin("https://8.8.8.8") is None
+
+# ------------------------------------------------------------------ Week 12/14/15 可操作能力
+
+
+def test_prefs_initial_state(running_server):
+    base, _ = running_server
+    status, data, _ = get_json(base + "/api/prefs")
+    assert status == 200
+    assert data["version"] >= 1
+    assert data["prefs"] == {}
+    assert "不做在线学习" in data["note"]
+
+
+def test_prefs_action_ignore_sets_cooldown(running_server):
+    base, _ = running_server
+    code, body = post_json(
+        base + "/api/prefs/action",
+        {"action": "ignore", "source": "vision", "reason": "low_detail"},
+    )
+    assert code == 200
+    assert body["action"] == "ignore"
+    assert body["before"]["ignore_cooldown_until_ms"] is None
+    assert body["after"]["ignore_cooldown_until_ms"] is not None
+
+
+def test_prefs_action_rejects_unknown(running_server):
+    base, _ = running_server
+    code, body = post_json(
+        base + "/api/prefs/action", {"action": "learn", "source": "v", "reason": "r"}
+    )
+    assert code == 400
+    assert body["error"] == "invalid_operation"
+
+
+def test_prefs_action_requires_fields(running_server):
+    base, _ = running_server
+    code, body = post_json(base + "/api/prefs/action", {"action": "ignore"})
+    assert code == 400
+
+
+def test_prefs_rollback_restores(running_server):
+    base, _ = running_server
+    _, st, _ = get_json(base + "/api/prefs")
+    v0 = st["version"]
+    post_json(base + "/api/prefs/action",
+              {"action": "ignore", "source": "vision", "reason": "low_detail"})
+    code, body = post_json(base + "/api/prefs/rollback", {"version": v0})
+    assert code == 200
+    assert body["prefs"] == {}
+
+
+def test_prefs_check_dedup_then_cooldown(running_server):
+    base, _ = running_server
+    # 第一次允许
+    _, d1 = post_json(base + "/api/prefs/check",
+                      {"event_id": "e1", "source": "vision", "reason": "low_detail"})
+    assert d1["remind"] is True
+    # 同一事件重复 → 去重
+    _, d2 = post_json(base + "/api/prefs/check",
+                      {"event_id": "e1", "source": "vision", "reason": "low_detail"})
+    assert d2["remind"] is False and d2["suppressed_by"] == "dedup"
+    # 新事件但已忽略 → 冷却
+    post_json(base + "/api/prefs/action",
+              {"action": "ignore", "source": "vision", "reason": "low_detail"})
+    _, d3 = post_json(base + "/api/prefs/check",
+                      {"event_id": "e2", "source": "vision", "reason": "low_detail"})
+    assert d3["remind"] is False and d3["suppressed_by"] == "cooldown"
+
+
+def test_queue_enqueue_then_offline_flush(running_server):
+    base, _ = running_server
+    code, body = post_json(base + "/api/queue/enqueue", {"count": 2})
+    assert code == 200 and len(body["added"]) == 2
+    _, flush = post_json(base + "/api/queue/flush", {"online": False})
+    assert flush["sent"] == 0 and flush["pending"] >= 2
+    _, st, _ = get_json(base + "/api/queue")
+    assert st["user_status"]["received"] == 0
+    assert "本地保存不代表远端已收到" in st["user_status"]["caveat"]
+
+
+def test_queue_online_flush_marks_received(running_server):
+    base, _ = running_server
+    post_json(base + "/api/queue/enqueue", {"count": 1})
+    _, flush = post_json(base + "/api/queue/flush", {"online": True})
+    assert flush["sent"] >= 1
+    _, st, _ = get_json(base + "/api/queue?online=true")
+    assert st["user_status"]["received"] >= 1
+
+
+def test_tasks_submit_cancel_and_late_result(running_server):
+    base, _ = running_server
+    _, sub = post_json(base + "/api/tasks/submit", {"request_id": "r-test", "ttl_ms": 60000})
+    assert sub["created"] is True
+    _, cancel = post_json(base + "/api/tasks/action",
+                          {"request_id": "r-test", "action": "cancel"})
+    assert cancel["task"]["state"] == "cancelled"
+    # 迟到结果不得复活
+    _, late = post_json(base + "/api/tasks/action",
+                        {"request_id": "r-test", "action": "complete"})
+    assert late["accepted"] is False
+    assert late["task"]["state"] == "cancelled"
+
+
+def test_tasks_timeout_then_complete_allowed(running_server):
+    base, _ = running_server
+    post_json(base + "/api/tasks/submit", {"request_id": "r2"})
+    post_json(base + "/api/tasks/action", {"request_id": "r2", "action": "timeout"})
+    _, done = post_json(base + "/api/tasks/action",
+                        {"request_id": "r2", "action": "complete"})
+    assert done["accepted"] is True
+    assert done["task"]["state"] == "completed"
+
+
+def test_tasks_sweep_expired(running_server):
+    base, _ = running_server
+    post_json(base + "/api/tasks/submit", {"request_id": "r3", "ttl_ms": 1})
+    code, body = post_json(base + "/api/tasks/sweep", {})
+    assert code == 200
+    assert "expired" in body
