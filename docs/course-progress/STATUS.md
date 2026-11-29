@@ -615,3 +615,50 @@ W10–W18 共 9 个周次的研发落地；W01–W09 仅做文档纠错与一致
 ### 16.5 下一次执行入口
 
 `feature/week18-final-acceptance` @（本次提交后 HEAD）；网络恢复后第一件事：打开 `http://<设备IP>/` 验证「🧪 交互能力」面板三个区块。
+
+
+---
+
+## 17. 定时任务已全部暂停（2026-11-30 01:07，按用户要求）
+
+用户决定：**关闭自动化定时任务**，人工核验由用户自行安排时间推进。
+
+### 17.1 DSH 调度任务（全部 `paused`，未删除，可恢复）
+
+| 任务 ID | 标题 | 原计划 | 当前状态 |
+|---|---|---|---|
+| `schedule-bfcb1271-99aa-414b-a8a1-0c356c44df52` | 启动课程研发工作窗口 | 每日 00:00 | **paused** |
+| `schedule-4dd4c564-4b2d-4935-85a1-de1d5849fdf6` | 保存检查点并停止研发窗口 | 每日 08:00 | **paused** |
+| `schedule-2e094237-612a-4356-a5cd-ec3dcf9583b8` | 汇总人工核验待办提醒 | 每日 09:00 | **paused** |
+
+一次性恢复任务 `schedule-b31bac4a-d98f-45f2-bb8c-3f843d2456f8` 早已 `ended`。
+
+### 17.2 Windows 计划任务（全部 `Disabled`，未删除）
+
+| 任务名 | 作用 | 当前状态 |
+|---|---|---|
+| `DSH-CourseAgent-EnsureRunning` | 登录 / 23:55 检查并拉起 DSH | **Disabled** |
+| `DSH-CourseAgent-Resume-20261128` | 暂停期结束的一次性恢复 | **Disabled** |
+
+### 17.3 恢复方式（需要时）
+
+```powershell
+# DSH：把对应任务的 active 改回 true（不新建任务）
+#   用 schedule_edit action=update active=true
+# Windows：
+Enable-ScheduledTask -TaskName 'DSH-CourseAgent-EnsureRunning'
+Enable-ScheduledTask -TaskName 'DSH-CourseAgent-Resume-20261128'
+```
+
+### 17.4 未受影响的部分
+
+- **本机服务照常运行**：8079 启动器 / 8080 语音 / 8090 视觉 / 8095 多源观测
+- **工作台可正常访问**：`http://10.137.205.63/`（设备与电脑均在同一 `OPPO` 热点）
+- 用户自身其它项目的定时任务（Findy 采集、数学竞赛提醒等）**未做任何改动**
+
+### 17.5 人工核验推进方式（改为手动）
+
+不再有自动提醒。用户需要时可直接：
+1. 打开工作台逐项操作；
+2. 把结果发给 Agent，Agent 核对服务端数据后更新 `HUMAN_VERIFICATION.md`；
+3. 待核清单与顺序见本文件 §15.3 与 `HUMAN_VERIFICATION.md` 第 7 节。
