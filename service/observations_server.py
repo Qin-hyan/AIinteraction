@@ -46,6 +46,7 @@ try:  # 作为包导入（pytest）与直接运行两种方式都支持
         SourceKind,
         TimeQuality,
     )
+    from .week_hub import WeekHub
 except ImportError:  # pragma: no cover - 直接执行脚本时
     from observations import (  # type: ignore[no-redef]
         SOURCE_ACCEL,
@@ -58,6 +59,7 @@ except ImportError:  # pragma: no cover - 直接执行脚本时
         SourceKind,
         TimeQuality,
     )
+    from week_hub import WeekHub  # type: ignore[no-redef]
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8095
@@ -201,6 +203,7 @@ class ObservationsService:
         self.registry = registry or ObservationRegistry(stale_after_ms=stale_after_ms)
         self.device_url = (device_url or "").rstrip("/")
         self._fixed_now = now_ms
+        self.hub = WeekHub()
 
     def now_ms(self) -> int:
         if self._fixed_now is not None:
@@ -368,6 +371,67 @@ class ObservationsService:
             "live": live,
             "caveat": "自动测试为历史记录；人工验收多数未完成。结论 PARTIALLY_ACCEPTED。",
         }
+
+    # ---- Week 12/14/15 可操作能力（供单一工作台调用） ----
+
+    def prefs_state(self) -> dict[str, Any]:
+        return self.hub.prefs_state()
+
+    def prefs_action(self, body: Any) -> dict[str, Any]:
+        if not isinstance(body, dict):
+            raise DataSourceError("请求体必须是 JSON 对象")
+        try:
+            return self.hub.prefs_action(body, self.now_ms())
+        except ValueError as exc:
+            raise DataSourceError(str(exc)) from exc
+
+    def prefs_rollback(self, body: Any) -> dict[str, Any]:
+        if not isinstance(body, dict):
+            raise DataSourceError("请求体必须是 JSON 对象")
+        try:
+            return self.hub.prefs_rollback(body)
+        except ValueError as exc:
+            raise DataSourceError(str(exc)) from exc
+
+    def prefs_check(self, body: Any) -> dict[str, Any]:
+        if not isinstance(body, dict):
+            raise DataSourceError("请求体必须是 JSON 对象")
+        try:
+            return self.hub.prefs_check(body, self.now_ms())
+        except ValueError as exc:
+            raise DataSourceError(str(exc)) from exc
+
+    def queue_state(self, online: bool = False) -> dict[str, Any]:
+        return self.hub.queue_state(online=online)
+
+    def queue_enqueue(self, body: Any) -> dict[str, Any]:
+        if not isinstance(body, dict):
+            raise DataSourceError("请求体必须是 JSON 对象")
+        return self.hub.queue_enqueue(body, self.now_ms())
+
+    def queue_flush(self, body: Any) -> dict[str, Any]:
+        if not isinstance(body, dict):
+            body = {}
+        return self.hub.queue_flush(body, self.now_ms())
+
+    def tasks_state(self) -> dict[str, Any]:
+        return self.hub.tasks_state()
+
+    def task_submit(self, body: Any) -> dict[str, Any]:
+        if not isinstance(body, dict):
+            body = {}
+        return self.hub.task_submit(body, self.now_ms())
+
+    def task_action(self, body: Any) -> dict[str, Any]:
+        if not isinstance(body, dict):
+            raise DataSourceError("请求体必须是 JSON 对象")
+        try:
+            return self.hub.task_action(body, self.now_ms())
+        except ValueError as exc:
+            raise DataSourceError(str(exc)) from exc
+
+    def task_sweep(self) -> dict[str, Any]:
+        return self.hub.task_sweep(self.now_ms())
 
     def capabilities(self) -> dict[str, Any]:
         """Week 13：能力表 + 在线时的可用情况。在线与否取自网络源的真实观测。"""
@@ -656,6 +720,16 @@ class ObservationsHandler(BaseHTTPRequestHandler):
         if path == "/api/weeks":
             self._send_json(200, self.service.weeks())
             return
+        if path == "/api/prefs":
+            self._send_json(200, self.service.prefs_state())
+            return
+        if path == "/api/queue":
+            online = "online=true" in (self.path.split("?", 1) + [""])[1]
+            self._send_json(200, self.service.queue_state(online=online))
+            return
+        if path == "/api/tasks":
+            self._send_json(200, self.service.tasks_state())
+            return
         self._send_json(404, {"error": "not_found", "path": path})
 
     def do_POST(self) -> None:  # noqa: N802
@@ -664,6 +738,46 @@ class ObservationsHandler(BaseHTTPRequestHandler):
         # （Windows 上表现为 ConnectionAbortedError），这里统一先排空。
         self._drain_body()
 
+        if path in (
+            "/api/prefs/action",
+            "/api/prefs/rollback",
+            "/api/prefs/check",
+            "/api/queue/enqueue",
+            "/api/queue/flush",
+            "/api/tasks/submit",
+            "/api/tasks/action",
+            "/api/tasks/sweep",
+        ):
+            try:
+                body = self._read_json() if path != "/api/tasks/sweep" else {}
+            except DataSourceError as exc:
+                self._send_json(400, {"error": "invalid_request", "detail": str(exc)})
+                return
+            except json.JSONDecodeError as exc:
+                self._send_json(400, {"error": "invalid_json", "detail": str(exc)})
+                return
+            try:
+                if path == "/api/prefs/action":
+                    out = self.service.prefs_action(body)
+                elif path == "/api/prefs/rollback":
+                    out = self.service.prefs_rollback(body)
+                elif path == "/api/prefs/check":
+                    out = self.service.prefs_check(body)
+                elif path == "/api/queue/enqueue":
+                    out = self.service.queue_enqueue(body)
+                elif path == "/api/queue/flush":
+                    out = self.service.queue_flush(body)
+                elif path == "/api/tasks/submit":
+                    out = self.service.task_submit(body)
+                elif path == "/api/tasks/action":
+                    out = self.service.task_action(body)
+                else:
+                    out = self.service.task_sweep()
+            except DataSourceError as exc:
+                self._send_json(400, {"error": "invalid_operation", "detail": str(exc)})
+                return
+            self._send_json(200, out)
+            return
         if path == "/api/observations/ingest":
             try:
                 body = self._read_json()
