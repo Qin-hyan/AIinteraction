@@ -65,6 +65,16 @@ esp_err_t wifi_app_init(void)
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi_cfg));
     ESP_ERROR_CHECK(esp_wifi_start());
 
+    /* 关闭 Wi-Fi 省电：手机热点常因省电休眠把 STA 踢下线（串口可见大量
+     * DELBA reason:1 与随后的断网）。本设备是常电供电的教学终端，
+     * 不需要省电，改为 WIFI_PS_NONE 以提升长时连接稳定性。 */
+    esp_err_t ps_err = esp_wifi_set_ps(WIFI_PS_NONE);
+    if (ps_err != ESP_OK) {
+        ESP_LOGW(TAG, "esp_wifi_set_ps(WIFI_PS_NONE) failed: %d", ps_err);
+    } else {
+        ESP_LOGI(TAG, "Wi-Fi power save disabled (WIFI_PS_NONE)");
+    }
+
     ESP_LOGI(TAG, "Connecting to SSID: %s", CONFIG_ESP_WIFI_SSID);
 
     EventBits_t bits = xEventGroupWaitBits(s_wifi_event_group,
