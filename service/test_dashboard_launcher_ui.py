@@ -92,6 +92,7 @@ def test_nav_order_matches_page_order() -> None:
         "obs-console",
         "weeks-overview",
         "hub-panel",
+        "help-panel",
         "collect-console",
         "live-monitor",
         "camera-console",
