@@ -25,7 +25,7 @@ from typing import Any, Optional
 
 EVENT_VERSION = "w9_vision_event_v1"
 EVENT_FILE = "events.jsonl"
-EVENT_STATES = ("pending", "confirmed", "ignored", "snoozed", "suppressed")
+EVENT_STATES = ("pending", "confirmed", "ignored", "snoozed", "suppressed", "expired")
 EVENT_ACTIONS = ("confirm", "ignore", "snooze")
 PRIORITIES = ("high", "normal", "low")
 PRIORITY_RANK = {"high": 3, "normal": 2, "low": 1}
@@ -34,6 +34,9 @@ DEFAULT_IGNORE_COOLDOWN_SECONDS = 600  # 10 分钟
 DEFAULT_SNOOZE_SECONDS = 300  # 5 分钟
 MAX_NOTE_LENGTH = 500
 MAX_EVENTS_READ = 500
+# 待响应事件的存活上限：超过后不再占用「主动询问」，按 expired 展示。
+# 目的：避免陈旧的 pending 事件长期顶在最前面，干扰真正的新事件。
+DEFAULT_PENDING_TTL_SECONDS = 24 * 3600  # 24 小时
 
 # 规则诊断的中文原因与优先级；未知值按原值回退，不猜测。
 RULE_TRIGGERS: dict[str, tuple[str, str]] = {
@@ -214,12 +217,14 @@ class VisionEventService:
         *,
         store: Optional[VisionEventStore] = None,
         ignore_cooldown_seconds: int = DEFAULT_IGNORE_COOLDOWN_SECONDS,
+        pending_ttl_seconds: int = DEFAULT_PENDING_TTL_SECONDS,
         snooze_seconds: int = DEFAULT_SNOOZE_SECONDS,
     ) -> None:
         if ignore_cooldown_seconds < 0 or snooze_seconds < 0:
             raise ValueError("冷却时间不得为负数")
         self.store = store or VisionEventStore(data_dir)
         self.ignore_cooldown_seconds = int(ignore_cooldown_seconds)
+        self.pending_ttl_seconds = int(pending_ttl_seconds)
         self.snooze_seconds = int(snooze_seconds)
         self._lock = threading.RLock()
         self._counter = 0
@@ -304,10 +309,35 @@ class VisionEventService:
         )
         return events
 
+    def effective_state(self, event: dict[str, Any], *, now_ms: int) -> str:
+        """按当前时间计算事件的有效状态（不修改存储）。
+
+        pending 事件超过 pending_ttl_seconds 即视为 expired：
+        陈旧事件不应继续占用「主动询问」，也不应继续要求用户响应。
+        """
+        state = str(event.get("state") or "")
+        if state != "pending":
+            return state
+        created = _iso_to_ms(event.get("created_at"))
+        if created is None:
+            return state
+        if self.pending_ttl_seconds > 0 and now_ms - created > self.pending_ttl_seconds * 1000:
+            return "expired"
+        return state
+
+    def _with_effective_state(self, event: dict[str, Any], *, now_ms: int) -> dict[str, Any]:
+        eff = self.effective_state(event, now_ms=now_ms)
+        if eff == event.get("state"):
+            return event
+        out = dict(event)
+        out["state"] = eff
+        out["expired_from"] = event.get("state")
+        return out
+
     def active(self, *, now_ms: Optional[int] = None) -> Optional[dict[str, Any]]:
         now = self._now_ms(now_ms)
         for event in self._sorted_latest():
-            if event.get("state") != "pending":
+            if self.effective_state(event, now_ms=now) != "pending":
                 continue
             until = event.get("cooldown_until_ms")
             if isinstance(until, int) and until > now:
@@ -323,6 +353,8 @@ class VisionEventService:
             key=lambda item: _iso_to_ms(item.get("created_at")) or 0,
             reverse=True,
         )
+        now = self._now_ms(now_ms)
+        latest = [self._with_effective_state(e, now_ms=now) for e in latest]
         counts = {state: 0 for state in EVENT_STATES}
         for event in latest:
             state = event.get("state")
@@ -340,16 +372,19 @@ class VisionEventService:
                 "ignore_cooldown_seconds": self.ignore_cooldown_seconds,
                 "snooze_seconds": self.snooze_seconds,
                 "needs_review_alone_triggers": False,
+                "pending_ttl_seconds": self.pending_ttl_seconds,
             },
         }
 
-    def health(self) -> dict[str, Any]:
+    def health(self, *, now_ms: Optional[int] = None) -> dict[str, Any]:
+        now = self._now_ms(now_ms)
         latest = self._latest_by_id()
         counts = {state: 0 for state in EVENT_STATES}
         for event in latest:
-            if event.get("state") in counts:
-                counts[event["state"]] += 1
-        active = self.active()
+            eff = self.effective_state(event, now_ms=now)
+            if eff in counts:
+                counts[eff] += 1
+        active = self.active(now_ms=now)
         return {
             "event_version": EVENT_VERSION,
             "storage_file": str(self.store.path),
@@ -361,6 +396,7 @@ class VisionEventService:
             "needs_review_alone_triggers": False,
             "counts": counts,
             "active_event_id": active.get("event_id") if active else None,
+            "pending_ttl_seconds": self.pending_ttl_seconds,
         }
 
     @staticmethod

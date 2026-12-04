@@ -159,7 +159,9 @@ def test_list_events_rejects_bad_limit(tmp_path: Path) -> None:
 def test_health_counts_and_config(tmp_path: Path) -> None:
     service = ve.VisionEventService(tmp_path, ignore_cooldown_seconds=60, snooze_seconds=30)
     service.on_record(make_record(), now_ms=1_000_000)
-    health = service.health()
+    # 该用例使用的是合成的早于纪元时间戳；必须显式传 now_ms，
+    # 否则会被新增的 pending 过期规则判为 expired。
+    health = service.health(now_ms=1_000_000)
     assert health["ignore_cooldown_seconds"] == 60
     assert health["snooze_seconds"] == 30
     assert health["needs_review_alone_triggers"] is False
@@ -305,3 +307,69 @@ def test_ignore_note_is_preserved_and_trimmed(tmp_path: Path) -> None:
     )
     assert updated["note"] == "环境太暗"
     assert updated["responses"][0]["note"] == "环境太暗"
+
+
+# ── 待响应事件过期（2026-12-04 新增） ─────────────────
+
+
+def test_stale_pending_event_becomes_expired(tmp_path: Path) -> None:
+    """超过 pending TTL 的事件不再占用主动询问，并显示为 expired。"""
+    service = ve.VisionEventService(tmp_path, pending_ttl_seconds=3600)
+    ev = service.on_record(make_record(), now_ms=1_000_000)
+    assert ev is not None
+
+    # TTL 内仍是 pending
+    active = service.active(now_ms=1_000_000 + 60_000)
+    assert active is not None and active["event_id"] == ev["event_id"]
+
+    # 超过 TTL 后不再 active
+    assert service.active(now_ms=1_000_000 + 3_600_001) is None
+
+    listing = service.list_events(now_ms=1_000_000 + 3_600_001)
+    assert listing["counts"]["expired"] == 1
+    assert listing["counts"]["pending"] == 0
+    stale = [e for e in listing["events"] if e["event_id"] == ev["event_id"]][0]
+    assert stale["state"] == "expired"
+    assert stale["expired_from"] == "pending"
+
+
+def test_fresh_pending_event_stays_pending(tmp_path: Path) -> None:
+    service = ve.VisionEventService(tmp_path, pending_ttl_seconds=3600)
+    ev = service.on_record(make_record(), now_ms=1_000_000)
+    listing = service.list_events(now_ms=1_000_000 + 1000)
+    got = [e for e in listing["events"] if e["event_id"] == ev["event_id"]][0]
+    assert got["state"] == "pending"
+    assert "expired_from" not in got
+
+
+def test_expiry_does_not_affect_resolved_events(tmp_path: Path) -> None:
+    """已确认/已忽略的事件即使很久也不会被打成 expired。"""
+    service = ve.VisionEventService(tmp_path, pending_ttl_seconds=3600)
+    ev = service.on_record(make_record(), now_ms=1_000_000)
+    service.respond({"event_id": ev["event_id"], "action": "confirm"}, now_ms=1_000_000)
+    listing = service.list_events(now_ms=1_000_000 + 10 * 3_600_000)
+    got = [e for e in listing["events"] if e["event_id"] == ev["event_id"]][0]
+    assert got["state"] == "confirmed"
+    assert listing["counts"]["expired"] == 0
+
+
+def test_expired_event_does_not_block_new_pending(tmp_path: Path) -> None:
+    """过期事件不会遮挡后续新事件。"""
+    service = ve.VisionEventService(tmp_path, pending_ttl_seconds=3600)
+    old = service.on_record(make_record(), now_ms=1_000_000)
+    assert old is not None
+    later = 1_000_000 + 7_200_000
+    new = service.on_record(make_record(record_id="rec-9999"), now_ms=later)
+    assert new is not None
+    active = service.active(now_ms=later)
+    assert active is not None and active["event_id"] == new["event_id"]
+    assert active["event_id"] != old["event_id"]
+
+
+def test_health_reports_ttl_and_expired_count(tmp_path: Path) -> None:
+    service = ve.VisionEventService(tmp_path, pending_ttl_seconds=3600)
+    service.on_record(make_record(), now_ms=1_000_000)
+    health = service.health(now_ms=1_000_000 + 7_200_000)
+    assert health["pending_ttl_seconds"] == 3600
+    assert health["counts"]["expired"] == 1
+    assert health["active_event_id"] is None
