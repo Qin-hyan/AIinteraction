@@ -84,3 +84,48 @@ python -m pytest vps/ -q
 
 测试用临时 `DATA_DIR`，覆盖：健康检查、观测上传、观测/接收时间分离、
 payload JSON 往返、按设备汇总、各类非法输入、请求生命周期、页面相对路径。
+---
+
+## 固件直连 VPS（2026-12-10 实装）
+
+开发板不再依赖电脑中转，直接向本组 VPS 上报：
+
+```
+POST <base>/api/observations    每条真实采集（live / cadence）
+POST <base>/api/device/status   每 10 s 一次状态心跳（uptime / 计数）
+HTTP Basic 认证（组账号）
+```
+
+对应固件模块 `main/vps_uplink.c`（Kconfig 菜单 `Week 01/02 VPS Uplink`）：
+
+| 配置项 | 说明 |
+|---|---|
+| `CONFIG_VPS_BASE_URL` | `http://<server>/groups/<account>`；**留空则整个上行关闭** |
+| `CONFIG_VPS_USER` / `CONFIG_VPS_PASSWORD` | 组账号；**只写在本地 `sdkconfig`，该文件已被 gitignore** |
+| `CONFIG_VPS_DEVICE_ID` | 上报的设备号 |
+| `CONFIG_VPS_STATUS_INTERVAL_SEC` | 状态心跳间隔（默认 10 s） |
+
+实现约束：
+
+- 所有 HTTP 在**独立任务**里执行，调用方只入队，采集路径不会被网络阻塞；
+- 队列满时丢弃并计数（`uplink_dropped`），**绝不阻塞**；
+- 发送失败只记日志并计数，**不影响**板端观测、页面与既有功能；
+- **不做 NVS 写入、不做分区操作**，不会破坏板端已有数据；
+- Basic 认证头构造后立即清零缓冲区；密码不打印、不落盘（除 `sdkconfig`）。
+
+> ⚠️ 密码会被编译进固件二进制。**不要把含凭据的 `build/` 产物或固件 bin 公开分享**；
+> 仓库里只保留空的 Kconfig 默认值。
+
+## 单页控制台与电脑执行端
+
+页面（`vps/console.py`）**只访问本组 VPS**，不含任何 `127.0.0.1` 调用，
+因此在任何设备、任何网络都能打开。必须在本机执行的语音/视觉由**指令队列**完成：
+
+```
+浏览器 → POST api/commands → VPS 入队
+电脑执行端(service/vps_reporter.py) → 取指令 → 本地执行 → POST 结果
+浏览器 → 轮询 api/commands/<id> → 显示结果
+```
+
+电脑执行端同时上报：视觉记录、语音任务、多源/18 周/交互快照。
+密码同样来自仓库外的 `VPS_SECRET_FILE` 指向的文件。
