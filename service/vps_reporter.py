@@ -250,10 +250,15 @@ class Reporter:
         if cam:
             payload["camera"] = {"cap_task_status": cam.get("cap_task_status"),
                                  "total": cam.get("total"), "retained": cam.get("retained")}
-        if sensor or help_status:
+        sensor_or_help = sensor or help_status
+        if sensor_or_help:
             device_id = payload.get("device_id") or "esp32s3-eye-wk01"
+            # 设备自身已直报 accel/uptime；这里补充「电脑才能读到」的 help/camera，
+            # 用独立 device_id 避免与设备自身状态行互相覆盖。
+            aux = {"help": payload.get("help"), "camera": payload.get("camera"),
+                   "device_id": device_id, "ts": time.time()}
             vps_post("/api/device/status", self.password,
-                     {"device_id": device_id, "payload": payload})
+                     {"device_id": device_id + "-help", "payload": aux})
         vps_post("/api/device/status", self.password,
                  {"device_id": "pc-worker", "payload": {"role": "pc-worker", "ts": time.time()}})
 

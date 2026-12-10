@@ -386,7 +386,8 @@ function loadHub(){
 function loadHelp(){
   jget('api/device/status').then(function(d){
     var rows=d.status||[];
-    var dev=rows.filter(function(r){return r.device_id!=='pc-worker';})[0];
+    var helpRow=rows.filter(function(r){return /-help$/.test(r.device_id||'');})[0];
+    var dev=helpRow||rows.filter(function(r){return r.device_id!=='pc-worker';})[0];
     var p={}; try{p=JSON.parse((dev||{}).payload||'{}');}catch(e){}
     var hp=p.help||{};
     txt('hpId',hp.help_id||'—'); txt('hpState',hp.status||'—');
