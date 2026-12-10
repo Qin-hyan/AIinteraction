@@ -38,6 +38,8 @@ tools/
 # Agent temporary scripts and debug artifacts
 .workbuddy/
 _*.py
+# 包初始化文件不是临时脚本，必须跟踪
+!**/__init__.py
 _*.ps1
 _*.bat
 _*.txt
