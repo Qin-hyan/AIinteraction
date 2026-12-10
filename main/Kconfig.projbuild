@@ -134,3 +134,41 @@ menu "Week 08 PC Service Launcher Configuration"
             manually).
 
 endmenu
+menu "Week 01/02 VPS Uplink"
+
+    config VPS_BASE_URL
+        string "Course VPS group base URL"
+        default ""
+        help
+            Base URL of this group's course VPS space, for example
+            http://<server>/groups/<account>
+            Leave empty to disable the uplink entirely (device stays local-only).
+            The device POSTs observations to <base>/api/observations and a status
+            heartbeat to <base>/api/device/status using HTTP Basic auth.
+
+    config VPS_USER
+        string "VPS basic-auth user"
+        default ""
+        help
+            Group account name used for HTTP Basic auth. Set the real value in the
+            local sdkconfig only; sdkconfig is git-ignored and must never be
+            committed.
+
+    config VPS_PASSWORD
+        string "VPS basic-auth password"
+        default ""
+        help
+            Password for the group account. Keep it in the local sdkconfig only.
+            It ends up inside the firmware binary, so do not publish build
+            artifacts that contain it.
+
+    config VPS_DEVICE_ID
+        string "Device id reported to the VPS"
+        default "esp32s3-eye-wk01"
+
+    config VPS_STATUS_INTERVAL_SEC
+        int "Status heartbeat interval (seconds)"
+        default 10
+        range 5 300
+
+endmenu

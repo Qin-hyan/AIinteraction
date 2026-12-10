@@ -10,6 +10,7 @@ idf_component_register(
         "help_uplink.c"
         "voice_button.c"
         "image_quality.c"
+        "vps_uplink.c"
     INCLUDE_DIRS
         "."
     REQUIRES
@@ -24,4 +25,5 @@ idf_component_register(
         esp32-camera
         json
         esp_jpeg
+        mbedtls
 )

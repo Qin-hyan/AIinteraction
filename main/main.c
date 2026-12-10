@@ -28,6 +28,7 @@
 #include "adc_button.h"
 #include "wifi_app.h"
 #include "http_server.h"
+#include "vps_uplink.h"
 #include "camera_app.h"
 #include "image_quality.h"
 #include "esp_heap_caps.h"
@@ -159,6 +160,9 @@ static void save_observation(collect_task_t *t, const char *src,
     snprintf(o->button, sizeof(o->button), "%s", btn);
     o->observed_ms = ms_since_boot();   /* 采集时间（相对） */
     o->received_ms = o->observed_ms;    /* 板端"服务端"与设备同一时钟 */
+
+    /* 真实采集才上行；刷新已存数据不会走到这里 */
+    vps_uplink_report_observation(o);
 }
 
 /**
@@ -452,6 +456,9 @@ void app_main(void)
     };
 
     http_server_start(&ctx);
+
+    /* Week 01/02: 开发板直接向课程 VPS 上报观测与状态（未配置则不启动） */
+    vps_uplink_start();
 
     /* Camera auto-capture defaults */
     collect_task.auto_cap.enabled = false;
