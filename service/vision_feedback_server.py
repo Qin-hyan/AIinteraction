@@ -131,6 +131,15 @@ def _is_private_host(host: str) -> bool:
     return ip.is_private or ip.is_link_local
 
 
+# 显式放行的外部来源（本机服务的白名单）。默认只放行课程 VPS 页面，
+# 便于在 VPS 页面上打开时调用本机 127.0.0.1 的服务。
+# 可用 PC_EXTRA_ALLOWED_ORIGINS 环境变量覆盖（逗号分隔）。
+EXTRA_ALLOWED_ORIGINS = tuple(
+    o.strip()
+    for o in os.environ.get("PC_EXTRA_ALLOWED_ORIGINS", "http://123.58.43.162").split(",")
+    if o.strip()
+)
+
 def allowed_origin(origin: Optional[str]) -> Optional[str]:
     """校验浏览器 `Origin` 是否落在允许边界内。
 
@@ -153,6 +162,8 @@ def allowed_origin(origin: Optional[str]) -> Optional[str]:
     host = (parsed.hostname or "").lower()
     if not host:
         return None
+    if origin in EXTRA_ALLOWED_ORIGINS:
+        return origin
     if _is_loopback_host(host) or _is_private_host(host):
         return origin
     if origin in _extra_allowed_origins():

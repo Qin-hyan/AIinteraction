@@ -585,3 +585,14 @@ def test_tasks_sweep_expired(running_server):
     code, body = post_json(base + "/api/tasks/sweep", {})
     assert code == 200
     assert "expired" in body
+
+
+def test_vps_console_origin_is_explicitly_allowed():
+    """VPS 页面（公网来源）需被显式放行，否则在本机打开时无法调用 8095。"""
+    from .observations_server import EXTRA_ALLOWED_ORIGINS, allowed_origin
+
+    assert "http://123.58.43.162" in EXTRA_ALLOWED_ORIGINS
+    assert allowed_origin("http://123.58.43.162") == "http://123.58.43.162"
+    # 其他公网来源仍然拒绝
+    assert allowed_origin("http://8.8.4.4") is None
+    assert allowed_origin("http://evil.example.com") is None
