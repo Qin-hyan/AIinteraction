@@ -72,6 +72,9 @@ def _request(method: str, url: str, password: str, payload=None, timeout: int = 
             return resp.status, (json.loads(raw.decode("utf-8")) if raw else {})
     except urllib.error.HTTPError as exc:
         return exc.code, {"error": exc.reason}
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        # 网络抖动（超时/断线）不能让执行端退出
+        return 0, {"error": f"net: {type(exc).__name__}"}
 
 
 def vps_get(path: str, password: str):
@@ -387,10 +390,17 @@ def main() -> int:
             print(f"[poll] {type(exc).__name__}: {exc}", flush=True)
         now = time.time()
         if now - last_report >= REPORT_INTERVAL:
-            reporter.report_status()
-            reporter.report_vision()
-            reporter.report_voice()
-            reporter.report_meta()
+            # 每个来源单独护航：单个失败（含 VPS 超时）不影响其它来源，也不退出进程
+            for name, fn in (
+                ("status", reporter.report_status),
+                ("vision", reporter.report_vision),
+                ("voice", reporter.report_voice),
+                ("meta", reporter.report_meta),
+            ):
+                try:
+                    fn()
+                except Exception as exc:  # noqa: BLE001
+                    print(f"[report:{name}] {type(exc).__name__}: {exc}", flush=True)
             last_report = now
         time.sleep(COMMAND_INTERVAL)
 
