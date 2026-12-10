@@ -192,11 +192,16 @@ def test_unknown_request_returns_404(base_url):
 # ---------------------------------------------------------------- html page
 
 
-def test_index_page_uses_relative_api_paths(base_url):
-    """页面部署在 /groups/<账号>/ 子路径下，必须使用相对路径。"""
+def test_index_page_is_the_single_console(base_url):
+    """唯一入口页面：包含全部板块，且 VPS 接口用相对路径。"""
     with urllib.request.urlopen(base_url + "/", timeout=8) as resp:
         html = resp.read().decode("utf-8")
     assert resp.status == 200
-    assert "VPS 观测台" in html
-    assert "fetch('api/health'" in html
-    assert "'/api/" not in html, "页面不能使用绝对 /api/ 路径"
+    # 一页装下全部板块
+    for tab in ("总览", "实时数据", "图像与视觉", "语音", "多源观测", "18 周", "交互能力", "实体求助", "观测数据"):
+        assert tab in html, f"缺少板块: {tab}"
+    # VPS 自身接口必须相对路径（页面在 /groups/<账号>/ 子路径下）
+    assert "jget('api/health')" in html
+    assert "fetch('/api/" not in html, "不得对本站使用根路径 /api/"
+    # 本机能力通过回环地址接入
+    assert "127.0.0.1:" in html

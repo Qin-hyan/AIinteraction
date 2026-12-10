@@ -29,7 +29,12 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-APP_VERSION = "vps-observatory-v1"
+try:  # package import (pytest)
+    from .console import CONSOLE_HTML
+except ImportError:  # script execution on the platform (python server.py)
+    from console import CONSOLE_HTML  # type: ignore[no-redef]
+
+APP_VERSION = "vps-observatory-v2"
 PORT = int(os.environ.get("PORT", "8000"))
 MAX_BODY = 64 * 1024
 MAX_LIST = 200
@@ -105,79 +110,7 @@ def _json_bytes(obj) -> bytes:
     return json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
 
-INDEX_HTML = """<!DOCTYPE html>
-<html lang="zh-CN"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AI 交互 · VPS 观测台</title>
-<style>
-:root{color-scheme:dark}
-body{margin:0;padding:20px;font:14px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;background:#0f1115;color:#e6e8ee}
-h1{font-size:19px;margin:0 0 4px}h2{font-size:15px;margin:22px 0 8px}
-.sub{color:#8b93a7;font-size:12px}
-.card{background:#171a21;border:1px solid #262b36;border-radius:10px;padding:14px 16px;margin-top:14px}
-.kv{display:grid;grid-template-columns:150px 1fr;gap:4px 12px;font-size:13px}
-.kv dt{color:#8b93a7}.kv dd{margin:0}
-table{width:100%;border-collapse:collapse;font-size:12.5px}
-th,td{text-align:left;padding:7px 8px;border-bottom:1px solid #222732}
-th{color:#8b93a7;font-weight:600}
-td.mono{font-family:ui-monospace,Consolas,monospace}
-.ok{color:#6ee7a8}.warn{color:#f0c674}.err{color:#f38ba8}
-button{background:#1f6feb;color:#fff;border:0;border-radius:7px;padding:7px 14px;font-size:13px;cursor:pointer}
-button.ghost{background:#21262d;color:#c9d1d9}
-</style></head><body>
-<h1>AI 交互 · VPS 观测台</h1>
-<div class="sub">课程 VPS 后端 · <span id="ver">__VERSION__</span> · 数据目录 <span class="mono">/data</span></div>
 
-<div class="card"><h2 style="margin-top:0">服务状态</h2>
-<dl class="kv">
-<dt>健康检查</dt><dd id="health">读取中…</dd>
-<dt>已存观测</dt><dd id="obsCount">—</dd>
-<dt>已知设备</dt><dd id="devices">—</dd>
-<dt>服务器时间</dt><dd id="serverTime">—</dd>
-</dl>
-<div style="margin-top:12px"><button onclick="refresh()">刷新</button></div></div>
-
-<div class="card"><h2 style="margin-top:0">最近观测</h2>
-<table><thead><tr><th>#</th><th>设备</th><th>来源</th><th>记录号</th><th>观测时间</th><th>接收时间</th><th>数据</th></tr></thead>
-<tbody id="obsBody"><tr><td colspan="7" class="sub">读取中…</td></tr></tbody></table></div>
-
-<div class="card"><h2 style="margin-top:0">接口说明</h2>
-<dl class="kv">
-<dt>GET  api/health</dt><dd>服务与数据库状态</dd>
-<dt>POST api/observations</dt><dd>设备上传一条观测（JSON）</dd>
-<dt>GET  api/observations/latest</dt><dd>最近一条观测</dd>
-<dt>GET  api/observations?limit=N</dt><dd>观测列表</dd>
-<dt>GET  api/devices</dt><dd>设备汇总</dd>
-</dl>
-<div class="sub" style="margin-top:8px">所有请求都经过平台 Basic 认证；设备上传也需要携带本组凭据。</div></div>
-
-<script>
-function txt(id,v){var e=document.getElementById(id);if(e)e.textContent=v;}
-function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
-function refresh(){
- fetch('api/health',{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){
-   var e=document.getElementById('health');
-   e.textContent=d.ok?'正常':'异常'; e.className=d.ok?'ok':'err';
-   txt('obsCount',d.observations_total); txt('serverTime',new Date().toLocaleString());
- }).catch(function(){var e=document.getElementById('health');e.textContent='不可用';e.className='err';});
- fetch('api/devices',{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){
-   var list=(d.devices||[]).map(function(x){return x.device_id;});
-   txt('devices',list.length?list.join('、'):'（暂无）');
- });
- fetch('api/observations?limit=15',{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){
-   var rows=d.observations||[]; var b=document.getElementById('obsBody');
-   if(!rows.length){b.innerHTML='<tr><td colspan="7" class="sub">暂无数据：等待设备上传</td></tr>';return;}
-   var h='';
-   for(var i=0;i<rows.length;i++){var o=rows[i];
-     h+='<tr><td>'+esc(o.id)+'</td><td>'+esc(o.device_id)+'</td><td>'+esc(o.source)+'</td>';
-     h+='<td class="mono">'+esc(o.record_id||'—')+'</td>';
-     h+='<td>'+esc(o.observed_ms||'—')+'</td><td>'+esc(o.received_ms||'—')+'</td>';
-     h+='<td class="mono">'+esc(o.payload)+'</td></tr>';}
-   b.innerHTML=h;
- });
-}
-refresh(); setInterval(refresh,10000);
-</script></body></html>"""
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -227,8 +160,7 @@ class Handler(BaseHTTPRequestHandler):
         query = urllib.parse.parse_qs(parsed.query)
         try:
             if path in ("/", "/index.html"):
-                html = INDEX_HTML.replace("__VERSION__", APP_VERSION)
-                self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
+                self._send(200, CONSOLE_HTML.encode("utf-8"), "text/html; charset=utf-8")
                 return
             if path == "/api/health":
                 self._health()
