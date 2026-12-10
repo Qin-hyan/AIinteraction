@@ -662,3 +662,66 @@ Enable-ScheduledTask -TaskName 'DSH-CourseAgent-Resume-20261128'
 1. 打开工作台逐项操作；
 2. 把结果发给 Agent，Agent 核对服务端数据后更新 `HUMAN_VERIFICATION.md`；
 3. 待核清单与顺序见本文件 §15.3 与 `HUMAN_VERIFICATION.md` 第 7 节。
+
+
+---
+
+## 18. 课程 VPS 接入与单一控制台（2026-12-10）
+
+### 18.1 背景
+
+VPN 打通后获得课程 VPS 组空间：账号 `qinhongyan`，
+入口 `http://123.58.43.162/groups/qinhongyan/`（服务器内部编号 `group03`）。
+平台限制：**SFTP-only**、384 MiB / 0.25 核、**禁止 pip install**、应用不能出站访问外网。
+
+### 18.2 已完成
+
+| 内容 | 说明 |
+|---|---|
+| VPS 后端 | `vps/server.py`（纯标准库 + sqlite）：观测、视觉记录、语音任务、设备状态、元数据快照、**指令队列** |
+| 单一控制台 | `vps/console.py`：9 个板块一页装下；**页面不含任何 127.0.0.1 调用**，只访问本组 VPS |
+| 电脑执行端 | `service/vps_reporter.py`：轮询指令→本地执行→回传；并上报视觉/语音/多源/18 周/交互快照 |
+| 固件直连 | `main/vps_uplink.c`：开发板直接 POST 观测与状态到 VPS（独立任务、失败不影响本地、不做 NVS/分区操作） |
+| 平台配置 | `sdkconfig` 写入 VPS 地址与凭据（**该文件已 gitignore**）；Kconfig 提供空默认值 |
+
+### 18.3 实测证据（2026-12-10 18:0x）
+
+| 检查 | 结果 |
+|---|---|
+| 部署 | `state=running`，版本 `vps-hub-v3` |
+| 页面 | 19,832 B，9 个板块齐全，`127.0.0.1` **不存在** |
+| 设备直报 | 观测 id 递增（49+），`device_id=esp32s3-eye-wk01`，`source=cadence` |
+| 时间语义 | `observed_ms=195252`（设备相对）与 `received_ms=1796897217894`（VPS 时间）**分离** |
+| 状态行 | `esp32s3-eye-wk01`、`esp32s3-eye-wk01-help`、`pc-worker` |
+| 快照 | `meta/weeks`、`meta/multi`、`meta/hub` 均 200 |
+| 指令闭环 | `prefs.action(snooze)` → VPS 入队 → 执行端执行 → `done`（version 3） |
+| 本地测试 | `pytest vps/` **26 passed**；service 全量 **812 passed, 2 skipped** |
+
+### 18.4 安全与数据保护
+
+- **凭据不入库**：`sdkconfig`（固件凭据）与部署脚本均在 gitignore 内；
+  电脑执行端从仓库外 `VPS_SECRET_FILE` 读取密码。提交前执行专项门禁：
+  `password occurrences in tracked/staged files: 0 / RESULT: CLEAN`。
+- **板端存储安全**：固件上行只做 HTTP POST，**不写 NVS、不动分区**；
+  刷写使用标准 `idf.py flash`，未做整片擦除。
+- **失败不阻塞**：上行队列满即丢弃并计数，采集与页面功能不受网络影响。
+- 部署脚本固定 SSH 主机指纹（`SHA256:XXTjqEOM…`），不匹配即中止。
+
+### 18.5 已知限制
+
+1. 语音（ASR）与视觉（DBCNN）**无法**在 VPS 上运行（内存/CPU/禁止装依赖），
+   必须由电脑执行端完成，因此**电脑执行端需保持运行**，网页上的语音/视觉按钮才可用。
+2. 固件凭据会被编译进 bin，**不要公开分享固件/构建产物**。
+3. 平台 HTTP 未加密（试运行阶段），不放敏感数据。
+
+### 18.6 恢复步骤（下次接续）
+
+```powershell
+# 1) 起电脑执行端（线程常驻）
+set VPS_SECRET_FILE=<仓库外密码文件>
+set DEVICE_URL=http://<设备IP>
+python -m service.vps_reporter
+
+# 2) 若设备换了网络，改固件 Wi-Fi 后重新烧录
+idf.py -p COM10 flash
+```
