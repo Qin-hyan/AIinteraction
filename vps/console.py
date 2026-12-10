@@ -1,15 +1,8 @@
-"""The ONE console page: every course capability lives here, in one document.
+"""The ONE console page. It talks to nothing but its own origin (the VPS).
 
-Layout decision
----------------
-The page is served by the VPS so it is reachable anywhere. Sections that need
-hardware (microphone, camera, DBCNN inference) can only work when the page is
-opened on the PC, because those services run on localhost. Each section
-therefore degrades to an explicit "需在本机打开" notice instead of failing
-silently.
-
-All VPS API calls use RELATIVE paths because the platform serves the group at
-/groups/<account>/. Local services are addressed by absolute loopback URLs.
+Everything the page shows comes from the VPS hub; anything that must run on the
+PC (ASR, DBCNN) is requested as a queued command that the PC worker picks up.
+That is why there is no 127.0.0.1 reference anywhere in this file.
 """
 
 from __future__ import annotations
@@ -26,7 +19,7 @@ header{position:sticky;top:0;z-index:20;background:#12151b;border-bottom:1px sol
 .hrow{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .brand{font-weight:700;font-size:15px}
 .brand small{color:var(--mut);font-weight:400;font-size:11px;margin-left:8px}
-.dots{display:flex;gap:10px;flex-wrap:wrap;margin-left:auto;font-size:12px;color:var(--mut)}
+.dots{display:flex;gap:12px;flex-wrap:wrap;margin-left:auto;font-size:12px;color:var(--mut)}
 .dot{display:inline-flex;align-items:center;gap:5px}
 .dot i{width:8px;height:8px;border-radius:50%;background:#3a4152;display:inline-block}
 .dot i.up{background:var(--ok)}.dot i.down{background:var(--err)}
@@ -50,25 +43,24 @@ th{color:var(--mut);font-weight:600}
 button.act{background:#1f6feb;color:#fff;border:0;border-radius:7px;padding:7px 13px;font-size:13px;cursor:pointer}
 button.ghost{background:#21262d;color:#c9d1d9;border:1px solid var(--line)}
 button:disabled{opacity:.5;cursor:not-allowed}
-.hint{margin-top:10px;padding:9px 12px;border-radius:8px;background:#1d2129;border:1px solid var(--line);color:var(--mut);font-size:12.5px}
+.hint{margin-top:10px;padding:9px 12px;border-radius:8px;background:#1d2129;border:1px solid var(--line);color:var(--mut);font-size:12.5px;white-space:pre-wrap}
 .hint.err{border-color:#6b2044;color:#f38ba8}
 .hint.warn{border-color:#6b5620;color:#f0c674}
+.hint.ok{border-color:#2a6b45;color:var(--ok)}
 .grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
 .pill{font-size:11px;padding:1px 8px;border-radius:99px;border:1px solid var(--line);color:var(--mut)}
 .pill.ok{border-color:#2a6b45;color:var(--ok)}
 .pill.warn{border-color:#6b5620;color:var(--warn)}
 .pill.err{border-color:#6b2044;color:var(--err)}
-img.thumb{max-width:100%;border-radius:8px;background:#010409}
 </style></head><body>
 
 <header>
   <div class="hrow">
-    <div class="brand">AI 交互 · 一体化控制台<small>VPS 唯一入口 · 本机能力按需接入</small></div>
-    <div class="dots" id="pcDots">
-      <span class="dot" data-k="launcher"><i></i>启动器 8079</span>
-      <span class="dot" data-k="voice"><i></i>语音 8080</span>
-      <span class="dot" data-k="vision"><i></i>视觉 8090</span>
-      <span class="dot" data-k="obs"><i></i>多源 8095</span>
+    <div class="brand">AI 交互 · 一体化控制台<small>单一入口 · 数据与指令都经 VPS</small></div>
+    <div class="dots">
+      <span class="dot"><i id="dotHub"></i>VPS</span>
+      <span class="dot"><i id="dotPC"></i>电脑执行端</span>
+      <span class="dot"><i id="dotDev"></i>开发板</span>
     </div>
   </div>
   <nav id="nav"></nav>
@@ -76,17 +68,19 @@ img.thumb{max-width:100%;border-radius:8px;background:#010409}
 
 <main>
   <section id="tab-overview" class="on">
-    <div class="card"><h2>服务与数据总览</h2>
+    <div class="card"><h2>总览</h2>
       <dl class="kv">
         <dt>VPS 后端</dt><dd id="ovHealth">读取中…</dd>
         <dt>已存观测</dt><dd id="ovCount">—</dd>
-        <dt>已知设备</dt><dd id="ovDevices">—</dd>
-        <dt>数据库</dt><dd id="ovDb">—</dd>
-        <dt>本机能力</dt><dd id="ovLocal">检测中…</dd>
+        <dt>视觉记录</dt><dd id="ovVision">—</dd>
+        <dt>语音任务</dt><dd id="ovVoice">—</dd>
+        <dt>待执行指令</dt><dd id="ovCmds">—</dd>
+        <dt>电脑执行端</dt><dd id="ovPC">—</dd>
+        <dt>开发板</dt><dd id="ovDev">—</dd>
       </dl>
       <div class="actions"><button class="act" onclick="loadOverview()">刷新</button></div>
     </div>
-    <div class="card"><h2>最近观测（VPS 存储）</h2>
+    <div class="card"><h2>最近观测</h2>
       <table><thead><tr><th>#</th><th>设备</th><th>来源</th><th>记录号</th><th>观测时间</th><th>接收时间</th><th>数据</th></tr></thead>
       <tbody id="ovObs"><tr><td colspan="7" class="sub">读取中…</td></tr></tbody></table>
     </div>
@@ -94,55 +88,48 @@ img.thumb{max-width:100%;border-radius:8px;background:#010409}
 
   <section id="tab-live">
     <div class="card"><h2>实时传感器</h2>
-      <div class="hint" id="liveHint">需要本机服务与开发板在同一网络。</div>
+      <div class="hint" id="liveHint">数据由开发板或电脑执行端上报到 VPS。</div>
       <dl class="kv" style="margin-top:10px">
         <dt>设备</dt><dd id="liveDev">—</dd>
         <dt>加速度 (mg)</dt><dd id="liveAccel" class="mono">—</dd>
         <dt>按键</dt><dd id="liveBtn">—</dd>
         <dt>运行时长</dt><dd id="liveUp">—</dd>
+        <dt>上报时间</dt><dd id="liveAge">—</dd>
       </dl>
       <div class="actions"><button class="act" onclick="loadLive()">刷新</button></div>
     </div>
   </section>
 
   <section id="tab-camera">
-    <div class="card"><h2>图像采集</h2>
-      <div class="hint" id="camHint">采集指令由本机转发给开发板。</div>
+    <div class="card"><h2>图像采集与视觉分析</h2>
+      <div class="hint" id="camHint">采集与推理在电脑执行端完成；这里下发指令并读取结果。</div>
       <div class="actions">
-        <button class="act" onclick="doCapture()">📸 采集一张</button>
-        <button class="act ghost" onclick="loadGallery()">🔄 刷新照片</button>
-      </div>
-      <div class="grid" id="camGrid" style="margin-top:12px"></div>
-    </div>
-    <div class="card"><h2>视觉反馈（DBCNN 本机推理）</h2>
-      <dl class="kv">
-        <dt>本地视觉服务</dt><dd id="visSvc">—</dd>
-        <dt>模型</dt><dd id="visModel">—</dd>
-        <dt>待响应事件</dt><dd id="visActive">—</dd>
-      </dl>
-      <div class="actions">
-        <button class="act" onclick="analyzeLatest()">🔍 分析最新照片</button>
+        <button class="act" onclick="cmd('camera.capture',{})">📸 采集一张</button>
+        <button class="act ghost" onclick="cmd('vision.analyze_latest',{})">🔍 分析最新照片</button>
         <button class="act ghost" onclick="loadVision()">🔄 刷新</button>
       </div>
-      <div class="hint" id="visHint"></div>
+      <div class="hint" id="camOut">尚未操作</div>
+    </div>
+    <div class="card"><h2>视觉记录（DBCNN）</h2>
+      <table><thead><tr><th>记录号</th><th>分数</th><th>判定</th><th>规则</th><th>时间</th></tr></thead>
+      <tbody id="visBody"><tr><td colspan="5" class="sub">读取中…</td></tr></tbody></table>
     </div>
   </section>
 
   <section id="tab-voice">
     <div class="card"><h2>语音交互</h2>
-      <dl class="kv">
-        <dt>本地语音服务</dt><dd id="voSvc">—</dd>
-        <dt>ASR 模型</dt><dd id="voModel">—</dd>
-        <dt>任务状态</dt><dd id="voState">—</dd>
-        <dt>识别文本</dt><dd id="voText">—</dd>
-        <dt>执行结果</dt><dd id="voResult" class="mono" style="white-space:pre-wrap">—</dd>
-      </dl>
+      <div class="hint" id="voHint">录音与识别在电脑执行端完成。</div>
       <div class="actions">
-        <button class="act" id="voStart" onclick="voiceStart()">🎙 开始录音</button>
-        <button class="act ghost" id="voStop" onclick="voiceStop()">⏹ 停止并识别</button>
+        <button class="act" onclick="cmd('voice.start',{})">🎙 开始录音</button>
+        <button class="act ghost" onclick="cmd('voice.stop',{})">⏹ 停止并识别</button>
+        <button class="act ghost" onclick="cmd('voice.query_last',{})">🔎 查询上次数据</button>
         <button class="act ghost" onclick="loadVoice()">🔄 刷新</button>
       </div>
-      <div class="hint" id="voHint"></div>
+      <div class="hint" id="voOut">尚未操作</div>
+    </div>
+    <div class="card"><h2>语音任务记录</h2>
+      <table><thead><tr><th>请求号</th><th>状态</th><th>识别文本</th><th>结果</th><th>时间</th></tr></thead>
+      <tbody id="voBody"><tr><td colspan="5" class="sub">读取中…</td></tr></tbody></table>
     </div>
   </section>
 
@@ -170,32 +157,33 @@ img.thumb{max-width:100%;border-radius:8px;background:#010409}
   </section>
 
   <section id="tab-hub">
-    <div class="card"><h2>交互能力（提醒偏好 / 补传队列 / 任务账本）</h2>
+    <div class="card"><h2>交互能力（W12 / W14 / W15）</h2>
       <h3>① 提醒偏好</h3>
       <div class="actions">
-        <button class="act ghost" onclick="pref('confirm')">✅ 确认</button>
-        <button class="act ghost" onclick="pref('correct')">✏️ 纠正</button>
-        <button class="act ghost" onclick="pref('ignore')">🙈 忽略</button>
-        <button class="act ghost" onclick="pref('snooze')">⏰ 稍后</button>
-        <button class="act ghost" onclick="pref('restore_default')">↩️ 恢复默认</button>
+        <button class="act ghost" onclick="cmd('prefs.action',{action:'confirm'})">✅ 确认</button>
+        <button class="act ghost" onclick="cmd('prefs.action',{action:'correct'})">✏️ 纠正</button>
+        <button class="act ghost" onclick="cmd('prefs.action',{action:'ignore'})">🙈 忽略</button>
+        <button class="act ghost" onclick="cmd('prefs.action',{action:'snooze'})">⏰ 稍后</button>
+        <button class="act ghost" onclick="cmd('prefs.action',{action:'restore_default'})">↩️ 恢复默认</button>
       </div>
-      <div class="hint" id="hubPref">尚未操作</div>
+      <div class="hint" id="hubPref">—</div>
       <h3>② 补传队列</h3>
       <div class="actions">
-        <button class="act ghost" onclick="queue('enq')">➕ 入队 2 条</button>
-        <button class="act ghost" onclick="queue('off')">📴 离线刷新</button>
-        <button class="act ghost" onclick="queue('on')">📶 联网发送</button>
+        <button class="act ghost" onclick="cmd('queue.enqueue',{count:2})">➕ 入队 2 条</button>
+        <button class="act ghost" onclick="cmd('queue.flush',{online:false})">📴 离线刷新</button>
+        <button class="act ghost" onclick="cmd('queue.flush',{online:true})">📶 联网发送</button>
       </div>
-      <div class="hint" id="hubQueue">尚未操作</div>
+      <div class="hint" id="hubQueue">—</div>
       <h3>③ 任务账本</h3>
       <div class="actions">
-        <button class="act ghost" onclick="task('submit')">➕ 新建任务</button>
-        <button class="act ghost" onclick="task('cancel')">⛔ 取消</button>
-        <button class="act ghost" onclick="task('timeout')">⏱ 超时</button>
-        <button class="act ghost" onclick="task('complete')">✅ 迟到结果</button>
-        <button class="act ghost" onclick="task('sweep')">🧹 过期清扫</button>
+        <button class="act ghost" onclick="cmd('tasks.submit',{})">➕ 新建任务</button>
+        <button class="act ghost" onclick="cmd('tasks.cancel',{})">⛔ 取消</button>
+        <button class="act ghost" onclick="cmd('tasks.timeout',{})">⏱ 超时</button>
+        <button class="act ghost" onclick="cmd('tasks.complete',{})">✅ 迟到结果</button>
+        <button class="act ghost" onclick="cmd('tasks.sweep',{})">🧹 过期清扫</button>
       </div>
-      <div class="hint" id="hubTask">尚未操作</div>
+      <div class="hint" id="hubTask">—</div>
+      <div class="actions"><button class="act" onclick="loadHub()">刷新快照</button></div>
     </div>
   </section>
 
@@ -208,221 +196,204 @@ img.thumb{max-width:100%;border-radius:8px;background:#010409}
         <dt>远端确认</dt><dd id="hpRemote">—</dd>
       </dl>
       <div class="actions">
-        <button class="act" onclick="loadHelp()">🔄 刷新</button>
-        <button class="act ghost" onclick="helpAct('confirm')">✅ 确认回应</button>
-        <button class="act ghost" onclick="helpAct('cancel')">⛔ 取消事件</button>
+        <button class="act" onclick="cmd('help.confirm',{})">✅ 确认回应</button>
+        <button class="act ghost" onclick="cmd('help.cancel',{})">⛔ 取消事件</button>
+        <button class="act ghost" onclick="loadHelp()">🔄 刷新</button>
       </div>
-      <div class="hint" id="hpHint">按开发板 MENU 键触发；30 秒无响应会自动重置。</div>
+      <div class="hint" id="hpOut">按开发板 MENU 键触发；30 秒无响应会自动重置。</div>
     </div>
   </section>
 
   <section id="tab-upload">
-    <div class="card"><h2>观测数据（VPS）</h2>
+    <div class="card"><h2>观测数据</h2>
       <div class="actions">
         <button class="act ghost" onclick="loadList(20)">最近 20 条</button>
         <button class="act ghost" onclick="loadList(100)">最近 100 条</button>
       </div>
       <table style="margin-top:10px"><thead><tr><th>#</th><th>设备</th><th>来源</th><th>记录号</th><th>请求号</th><th>观测</th><th>接收</th></tr></thead>
       <tbody id="listBody"><tr><td colspan="7" class="sub">点击上方按钮加载</td></tr></tbody></table>
-      <div class="hint">设备上传示例：<span class="mono">POST api/observations</span>，需带本组 Basic 认证。</div>
+      <div class="hint">设备上传：<span class="mono">POST api/observations</span>（需本组 Basic 认证）。</div>
     </div>
   </section>
 </main>
 
 <script>
-var PC={launcher:8079,voice:8080,vision:8090,obs:8095};
-var PCURL={launcher:'http://127.0.0.1:'+PC.launcher,voice:'http://127.0.0.1:'+PC.voice,vision:'http://127.0.0.1:'+PC.vision,obs:'http://127.0.0.1:'+PC.obs};
 var TABS=[['overview','总览'],['live','实时数据'],['camera','图像与视觉'],['voice','语音'],['multi','多源观测'],['weeks','18 周'],['hub','交互能力'],['help','实体求助'],['upload','观测数据']];
-var LOADERS={overview:loadOverview,live:loadLive,camera:function(){loadGallery();loadVision();},voice:loadVoice,multi:loadMulti,weeks:loadWeeks,hub:function(){},help:loadHelp,upload:function(){loadList(20);}};
-
 function $(id){return document.getElementById(id);}
 function txt(id,v){var e=$(id);if(e)e.textContent=v;}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
-function jget(url){return fetch(url,{cache:'no-store'}).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();});}
-function jpost(url,body){return fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})}).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();});}
-function showHint(id,msg,cls){var e=$(id);if(!e)return;e.textContent=msg;e.className='hint'+(cls?' '+cls:'');}
+function jget(u){return fetch(u,{cache:'no-store'}).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();});}
+function jpost(u,b){return fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})}).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();});}
+function hint(id,msg,cls){var e=$(id);if(!e)return;e.textContent=msg;e.className='hint'+(cls?' '+cls:'');}
+function ago(sec){if(sec==null)return '—';var d=Math.max(0,Math.round(Date.now()/1000-sec));if(d<60)return d+' 秒前';if(d<3600)return Math.floor(d/60)+' 分钟前';return Math.floor(d/3600)+' 小时前';}
 
-/* ---- tab nav ---- */
 (function(){
   var nav=$('nav');
   TABS.forEach(function(t,i){
     var b=document.createElement('button');
-    b.textContent=t[1]; b.dataset.t=t[0];
+    b.textContent=t[1];
     if(i===0)b.className='on';
     b.onclick=function(){
       TABS.forEach(function(x){var s=$('tab-'+x[0]);if(s)s.className='';});
       Array.prototype.forEach.call(nav.children,function(c){c.className='';});
-      b.className='on'; $('tab-'+t[0]).className='on';
-      if(LOADERS[t[0]])LOADERS[t[0]]();
+      b.className='on';$('tab-'+t[0]).className='on';
+      var f=LOADERS[t[0]];if(f)f();
     };
     nav.appendChild(b);
   });
 })();
 
-/* ---- PC service probes ---- */
-function probePC(){
-  var jobs=[];
-  [['launcher','/api/launcher/health'],['voice','/api/voice/health'],['vision','/api/vision/health'],['obs','/health']].forEach(function(p){
-    var el=document.querySelector('.dot[data-k="'+p[0]+'"] i');
-    jobs.push(fetch(PCURL[p[0]]+p[1],{cache:'no-store',mode:'cors'}).then(function(r){
-      if(el)el.className=r.ok?'up':'down'; return r.ok;
-    }).catch(function(){if(el)el.className='down';return false;}));
+/* ---------- command queue ---------- */
+function cmd(kind,args){
+  var outId={'camera.capture':'camOut','vision.analyze_latest':'camOut',
+             'voice.start':'voOut','voice.stop':'voOut','voice.query_last':'voOut',
+             'help.confirm':'hpOut','help.cancel':'hpOut'}[kind]||null;
+  if(outId)hint(outId,'已下发指令 '+kind+' …正在等待电脑执行端处理','warn');
+  jpost('api/commands',{kind:kind,args:args||{}}).then(function(d){
+    poll(d.cmd_id,kind,outId);
+  }).catch(function(e){
+    if(outId)hint(outId,'下发失败：'+e.message,'err');
   });
-  return Promise.all(jobs);
+}
+function poll(cmdId,kind,outId){
+  var tries=0;
+  var t=setInterval(function(){
+    tries++;
+    jget('api/commands/'+encodeURIComponent(cmdId)).then(function(d){
+      var c=d.command||{};
+      if(c.status==='done'||c.status==='failed'){
+        clearInterval(t);
+        var res=c.result||'{}';
+        var msg=kind+' → '+c.status+'\n'+res;
+        if(outId)hint(outId,msg,c.status==='done'?'ok':'err');
+        if(kind.indexOf('tasks.')===0||kind.indexOf('prefs.')===0||kind.indexOf('queue.')===0)loadHub();
+        if(kind.indexOf('voice.')===0)loadVoice();
+        if(kind.indexOf('camera')===0||kind.indexOf('vision')===0)loadVision();
+      }else if(tries>40){
+        clearInterval(t);
+        if(outId)hint(outId,'超时：电脑执行端可能未运行（vps_reporter）','warn');
+      }
+    }).catch(function(){});
+  },1000);
 }
 
-/* ---- overview ---- */
+/* ---------- loaders ---------- */
 function loadOverview(){
   jget('api/health').then(function(d){
-    txt('ovHealth','正常 · '+d.version); txt('ovCount',d.observations_total);
-    txt('ovDevices',d.devices_total); txt('ovDb',d.data_dir+'/'+d.db);
-  }).catch(function(){txt('ovHealth','异常');});
-  probePC().then(function(res){
-    var up=res.filter(Boolean).length;
-    txt('ovLocal',up?('已连接 '+up+'/4 个本机服务'):'未检测到本机服务（在 VPS 外网打开时正常）');
-  });
+    txt('ovHealth','正常 · '+d.version);
+    txt('ovCount',d.observations_total); txt('ovVision',d.vision_total);
+    txt('ovVoice',d.voice_total); txt('ovCmds',d.pending_commands);
+    var hub=$('dotHub'); if(hub)hub.className='up';
+  }).catch(function(){txt('ovHealth','异常');var hub=$('dotHub');if(hub)hub.className='down';});
+  jget('api/device/status').then(function(d){
+    var rows=d.status||[];
+    var pc=rows.filter(function(r){return r.device_id==='pc-worker';})[0];
+    var dev=rows.filter(function(r){return r.device_id!=='pc-worker';})[0];
+    var pcd=$('dotPC'),dvd=$('dotDev');
+    if(pcd)pcd.className=pc?'up':'down';
+    if(dvd)dvd.className=dev?'up':'down';
+    txt('ovPC',pc?('在线 · '+ago(pc.created_at)):'未上报（执行端未运行）');
+    txt('ovDev',dev?('在线 · '+ago(dev.created_at)):'未上报');
+  }).catch(function(){});
   jget('api/observations?limit=10').then(function(d){
     var rows=d.observations||[],b=$('ovObs');
     if(!rows.length){b.innerHTML='<tr><td colspan="7" class="sub">暂无数据：等待设备上传</td></tr>';return;}
     var h='';rows.forEach(function(o){
       h+='<tr><td>'+esc(o.id)+'</td><td>'+esc(o.device_id)+'</td><td>'+esc(o.source)+'</td>';
       h+='<td class="mono">'+esc(o.record_id||'—')+'</td><td>'+esc(o.observed_ms||'—')+'</td>';
-      h+='<td>'+esc(o.received_ms||'—')+'</td><td class="mono">'+esc(String(o.payload).slice(0,120))+'</td></tr>';
+      h+='<td>'+esc(o.received_ms||'—')+'</td><td class="mono">'+esc(String(o.payload||'').slice(0,100))+'</td></tr>';
     });b.innerHTML=h;
   }).catch(function(){});
 }
 
-/* ---- live ---- */
 function loadLive(){
-  jget(PCURL.obs+'/api/observations/sources').catch(function(){return null;}).then(function(){});
-  fetch(PCURL.obs+'/api/observations/state',{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){
-    var a=d.sources&&d.sources.accel;
-    if(a){txt('liveAccel',a.payload&&a.payload.accel_x!=null?(a.payload.accel_x+' / '+a.payload.accel_y+' / '+a.payload.accel_z):'—');}
-    txt('liveDev',(d.sources&&Object.keys(d.sources).join('、'))||'—');
-    showHint('liveHint','多源服务已连接。实时数值来自开发板上报。','');
-  }).catch(function(){
-    showHint('liveHint','无法连接本机多源服务（8095）。请在本机打开本页，并确认服务已启动。','warn');
-  });
+  jget('api/device/status').then(function(d){
+    var rows=d.status||[];
+    var dev=rows.filter(function(r){return r.device_id!=='pc-worker';})[0];
+    if(!dev){hint('liveHint','开发板尚未上报状态','warn');return;}
+    var p={}; try{p=JSON.parse(dev.payload||'{}');}catch(e){}
+    txt('liveDev',dev.device_id);
+    txt('liveAccel',(p.accel_x!=null)?(p.accel_x+' / '+p.accel_y+' / '+p.accel_z):'—');
+    txt('liveBtn',p.button||'—');
+    txt('liveUp',(p.uptime_ms!=null)?(Math.round(p.uptime_ms/1000)+' s'):'—');
+    txt('liveAge',ago(dev.created_at));
+    hint('liveHint','数据来源：开发板 → VPS；延迟取决于上报周期。','');
+  }).catch(function(){hint('liveHint','VPS 读取失败','err');});
 }
 
-/* ---- camera ---- */
-function loadGallery(){
-  fetch(PCURL.vision+'/api/vision/records?limit=5',{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){
-    var g=$('camGrid'); var recs=d.records||[];
-    if(!recs.length){g.innerHTML='<div class="sub">暂无视觉记录（先采集并分析一张）</div>';return;}
-    var h='';recs.forEach(function(x){
-      var a=x.analysis||{};
-      h+='<div class="card" style="margin:0"><div class="sub mono">'+esc(x.record_id)+'</div>';
-      h+='<div>分数 <b>'+esc(a.score!=null?Number(a.score).toFixed(4):'—')+'</b></div>';
-      h+='<div class="sub">判定 '+esc(a.decision||'—')+' · 规则 '+esc((a.rule_diagnostics||{}).label||'—')+'</div></div>';
-    });g.innerHTML=h;
-  }).catch(function(){ $('camGrid').innerHTML='<div class="sub">视觉服务未连接（8090）</div>'; });
-}
-function doCapture(){
-  fetch(PCURL.vision+'/api/vision/health').then(function(){return true;}).catch(function(){return false;}).then(function(ok){
-    if(!ok){showHint('camHint','本机视觉服务未运行（8090）。采集需要它转发给开发板。','warn');return;}
-    showHint('camHint','已请求采集（由本机视觉服务转发）。请稍后刷新。','');
-  });
-}
 function loadVision(){
-  jget(PCURL.vision+'/api/vision/health').then(function(d){
-    txt('visSvc','运行中'); txt('visModel',(d.model||{}).model_version||'—');
-  }).catch(function(){txt('visSvc','未连接');});
-  jget(PCURL.vision+'/api/vision/events/active').then(function(d){
-    txt('visActive',d.active?(d.active.message+'（'+d.active.priority+'/'+d.active.reason_code+'）'):'无');
-  }).catch(function(){txt('visActive','—');});
-}
-function analyzeLatest(){
-  showHint('visHint','请在「图像与视觉」的视觉反馈中先采集，再用本机视觉页面分析；本页只做汇总展示。','warn');
-}
-
-/* ---- voice ---- */
-function loadVoice(){
-  jget(PCURL.voice+'/api/voice/health').then(function(h){
-    txt('voSvc','已连接'); txt('voModel',((h.asr||{}).model||'—')+' / '+((h.asr||{}).language||'—'));
-  }).catch(function(){txt('voSvc','未连接（8080）');});
-  jget(PCURL.voice+'/api/voice/status').then(function(s){
-    txt('voState',(s.state||'—'));
-    txt('voText',((s.asr||{}).text)||'—');
-    var r=(s.task||{}).result;
-    txt('voResult',r&&r.message?r.message:'—');
+  jget('api/vision/records?limit=20').then(function(d){
+    var rows=d.records||[],b=$('visBody');
+    if(!rows.length){b.innerHTML='<tr><td colspan="5" class="sub">暂无视觉记录（点上方“分析最新照片”）</td></tr>';return;}
+    var h='';rows.forEach(function(r){
+      h+='<tr><td class="mono">'+esc(r.record_id)+'</td>';
+      h+='<td>'+(r.score==null?'—':Number(r.score).toFixed(4))+'</td>';
+      h+='<td>'+esc(r.decision||'—')+'</td><td>'+esc(r.rule||'—')+'</td>';
+      h+='<td class="sub">'+esc(new Date((r.created_at||0)*1000).toLocaleString())+'</td></tr>';
+    });b.innerHTML=h;
   }).catch(function(){});
 }
-function voiceStart(){
-  jpost(PCURL.voice+'/api/voice/start',{}).then(function(){showHint('voHint','录音已开始，说话后点“停止并识别”。','ok');})
-  .catch(function(){showHint('voHint','语音服务未连接（8080），请在本机打开本页。','warn');});
-}
-function voiceStop(){
-  jpost(PCURL.voice+'/api/voice/stop',{}).then(function(){setTimeout(loadVoice,1500);showHint('voHint','已停止，正在识别…','');})
-  .catch(function(){showHint('voHint','语音服务未连接（8080）。','warn');});
+
+function loadVoice(){
+  jget('api/voice/tasks?limit=20').then(function(d){
+    var rows=d.tasks||[],b=$('voBody');
+    if(!rows.length){b.innerHTML='<tr><td colspan="5" class="sub">暂无语音任务</td></tr>';return;}
+    var h='';rows.forEach(function(t){
+      h+='<tr><td class="mono">'+esc(t.request_id)+'</td><td>'+esc(t.state||'—')+'</td>';
+      h+='<td>'+esc((t.asr_text||'').slice(0,40))+'</td>';
+      h+='<td class="mono">'+esc((t.message||'').slice(0,80))+'</td>';
+      h+='<td class="sub">'+esc(new Date((t.created_at||0)*1000).toLocaleString())+'</td></tr>';
+    });b.innerHTML=h;
+  }).catch(function(){});
 }
 
-/* ---- multi-source ---- */
 function loadMulti(){
-  jget(PCURL.obs+'/api/observations/state').then(function(d){
-    txt('muPos',d.position_available?'可用':'不可用');
-    txt('muStale',Math.round((d.stale_after_ms||0)/1000)+' s');
+  jget('api/meta/multi').then(function(d){
+    var v=d.value||{};
+    txt('muPos',v.position_available?'可用':'不可用');
+    txt('muStale',(v.stale_after_ms?Math.round(v.stale_after_ms/1000)+' s':'—'));
+    txt('muRule',v.rule_version||'—');
     var g=$('muGrid'),h='';
-    Object.keys(d.sources||{}).forEach(function(k){
-      var s=d.sources[k];
+    Object.keys(v.sources||{}).forEach(function(k){
+      var s=v.sources[k];
       h+='<div class="card" style="margin:0"><div><b>'+esc(k)+'</b> <span class="pill '+(s.status==='success'?'ok':(s.status==='failed'?'err':'warn'))+'">'+esc(s.status)+'</span></div>';
       h+='<div class="sub">来源 '+(s.source_kind||'—')+' · 年龄 '+(s.data_age_ms==null?'—':s.data_age_ms+' ms')+'</div>';
       h+='<div class="sub">观测 '+(s.observed_at_ms==null?'—':s.observed_at_ms)+' · 接收 '+(s.received_at_ms==null?'—':s.received_at_ms)+'</div></div>';
-    });g.innerHTML=h||'<div class="sub">无来源</div>';
-    showHint('muHint',d.position_reason||'','');
-  }).catch(function(){showHint('muHint','多源服务未连接（8095），请在本机打开本页。','warn');});
-  jget(PCURL.obs+'/api/context').then(function(c){txt('muRule',c.rule_version||'—');}).catch(function(){txt('muRule','—');});
+    });g.innerHTML=h||'<div class="sub">暂无来源数据</div>';
+    hint('muHint',v.position_reason||'','');
+  }).catch(function(){hint('muHint','电脑执行端尚未上报多源快照','warn');});
 }
 
-/* ---- weeks ---- */
 function loadWeeks(){
-  jget(PCURL.obs+'/api/weeks').then(function(d){
-    var b=$('wkBody'),h='';
-    (d.weeks||[]).forEach(function(w){
+  jget('api/meta/weeks').then(function(d){
+    var v=d.value||{},b=$('wkBody'),h='';
+    (v.weeks||[]).forEach(function(w){
       h+='<tr><td>W'+(w.week<10?'0':'')+w.week+'</td><td>'+esc(w.title)+'</td>';
       h+='<td>'+esc(w.dev)+'</td><td>'+esc(w.test)+'</td><td>'+esc(w.human)+'</td><td>'+esc(w.git)+'</td>';
       h+='<td class="sub">'+esc(w.note||'')+'</td></tr>';
-    });b.innerHTML=h;
-    txt('wkNote',d.caveat||'');
-  }).catch(function(){$('wkBody').innerHTML='<tr><td colspan="7" class="sub">多源服务未连接（8095）</td></tr>';});
+    });b.innerHTML=h||'<tr><td colspan="7" class="sub">尚无快照</td></tr>';
+    txt('wkNote',v.caveat||'');
+  }).catch(function(){$('wkBody').innerHTML='<tr><td colspan="7" class="sub">电脑执行端尚未上报 18 周快照</td></tr>';});
 }
 
-/* ---- hub ---- */
-function pref(a){
-  jpost(PCURL.obs+'/api/prefs/action',{action:a,source:'vision',reason:'low_detail'}).then(function(d){
-    txt('hubPref','已 '+a+'（版本 '+d.version+'）→ 冷却 '+(d.after.ignore_cooldown_until_ms?new Date(d.after.ignore_cooldown_until_ms).toLocaleTimeString():'无'));
-  }).catch(function(){txt('hubPref','多源服务未连接（8095）');});
-}
-function queue(m){
-  if(m==='enq'){ jpost(PCURL.obs+'/api/queue/enqueue',{count:2}).then(queueStat).catch(function(){txt('hubQueue','服务未连接');}); return; }
-  jpost(PCURL.obs+'/api/queue/flush',{online:m==='on'}).then(queueStat).catch(function(){txt('hubQueue','服务未连接');});
-}
-function queueStat(){
-  jget(PCURL.obs+'/api/queue').then(function(d){
-    var c=d.counts||{};
-    txt('hubQueue','本地保存 '+c.local_saved+' / 待发 '+c.pending_send+' / 已接收 '+c.received+' / 丢弃 '+c.dropped_recorded+' — '+(d.user_status||{}).message);
-  }).catch(function(){});
-}
-var lastTask=null;
-function task(a){
-  if(a==='submit'){ jpost(PCURL.obs+'/api/tasks/submit',{}).then(function(d){lastTask=d.request_id;txt('hubTask','新建 '+d.request_id);}).catch(function(){txt('hubTask','服务未连接');}); return; }
-  if(a==='sweep'){ jpost(PCURL.obs+'/api/tasks/sweep',{}).then(function(d){txt('hubTask','清扫过期：'+((d.expired||[]).join(',')||'无'));}).catch(function(){txt('hubTask','服务未连接');}); return; }
-  if(!lastTask){txt('hubTask','请先点「新建任务」');return;}
-  jpost(PCURL.obs+'/api/tasks/action',{request_id:lastTask,action:a}).then(function(d){
-    txt('hubTask',a+' → '+d.task.state+(d.accepted?'（已采纳）':'（被拒绝：取消/过期不复活）'));
-  }).catch(function(){txt('hubTask','服务未连接');});
+function loadHub(){
+  jget('api/meta/hub').then(function(d){
+    var v=d.value||{};
+    txt('hubPref',v.prefs||'—'); txt('hubQueue',v.queue||'—'); txt('hubTask',v.tasks||'—');
+  }).catch(function(){txt('hubPref','执行端尚未上报');});
 }
 
-/* ---- help ---- */
 function loadHelp(){
-  jget(PCURL.obs+'/api/observations/state').then(function(){
-    showHint('hpHint','实体求助由开发板提供，需设备在线（本机 8079 启动器可查看）。','');
+  jget('api/device/status').then(function(d){
+    var rows=d.status||[];
+    var dev=rows.filter(function(r){return r.device_id!=='pc-worker';})[0];
+    var p={}; try{p=JSON.parse((dev||{}).payload||'{}');}catch(e){}
+    var hp=p.help||{};
+    txt('hpId',hp.help_id||'—'); txt('hpState',hp.status||'—');
+    txt('hpBtn',hp.trigger_button||'—'); txt('hpRemote',hp.remote_confirmed?'是':'否');
   }).catch(function(){});
-  txt('hpId','—');txt('hpState','需设备在线');txt('hpBtn','—');txt('hpRemote','—');
 }
-function helpAct(){showHint('hpHint','该操作需要在设备在线时通过本机控制台完成。','warn');}
 
-/* ---- upload list ---- */
 function loadList(n){
   jget('api/observations?limit='+n).then(function(d){
     var rows=d.observations||[],b=$('listBody');
@@ -435,7 +406,9 @@ function loadList(n){
   }).catch(function(){});
 }
 
-/* ---- boot ---- */
-loadOverview(); probePC(); setInterval(probePC,15000);
-setInterval(function(){ if($('tab-overview').className==='on') loadOverview(); },15000);
+var LOADERS={overview:loadOverview,live:loadLive,camera:loadVision,voice:loadVoice,
+             multi:loadMulti,weeks:loadWeeks,hub:loadHub,help:loadHelp,upload:function(){loadList(20);}};
+
+loadOverview(); loadVision(); loadVoice();
+setInterval(function(){ if($('tab-overview').className==='on')loadOverview(); },15000);
 </script></body></html>"""

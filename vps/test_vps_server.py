@@ -193,15 +193,110 @@ def test_unknown_request_returns_404(base_url):
 
 
 def test_index_page_is_the_single_console(base_url):
-    """唯一入口页面：包含全部板块，且 VPS 接口用相对路径。"""
+    """唯一入口：全部板块、只连 VPS（不得依赖本机 127.0.0.1）。"""
     with urllib.request.urlopen(base_url + "/", timeout=8) as resp:
         html = resp.read().decode("utf-8")
     assert resp.status == 200
-    # 一页装下全部板块
-    for tab in ("总览", "实时数据", "图像与视觉", "语音", "多源观测", "18 周", "交互能力", "实体求助", "观测数据"):
+    for tab in ("总览", "实时数据", "图像与视觉", "语音", "多源观测", "18 周",
+                "交互能力", "实体求助", "观测数据"):
         assert tab in html, f"缺少板块: {tab}"
-    # VPS 自身接口必须相对路径（页面在 /groups/<账号>/ 子路径下）
+    # 页面在 /groups/<账号>/ 子路径下 → 接口用相对路径
     assert "jget('api/health')" in html
     assert "fetch('/api/" not in html, "不得对本站使用根路径 /api/"
-    # 本机能力通过回环地址接入
-    assert "127.0.0.1:" in html
+    # 关键：页面不得直接访问本机服务
+    assert "127.0.0.1" not in html, "页面不得依赖本机地址"
+    assert "localhost" not in html
+
+# ---------------------------------------------------------------- hub endpoints
+
+
+def test_vision_record_roundtrip(base_url):
+    status, body = _request(base_url, "POST", "/api/vision/records", {
+        "record_id": "vision-test-1", "score": 0.7506, "decision": "needs_review",
+        "rule": "low_detail", "source": "local_upload"})
+    assert status == 201
+    status, data = _request(base_url, "GET", "/api/vision/records?limit=5")
+    assert status == 200
+    assert any(r["record_id"] == "vision-test-1" for r in data["records"])
+
+
+def test_vision_record_upsert_is_idempotent(base_url):
+    payload = {"record_id": "vision-dup", "score": 0.1, "decision": "unknown", "rule": "too_dark"}
+    _request(base_url, "POST", "/api/vision/records", payload)
+    payload["score"] = 0.9
+    _request(base_url, "POST", "/api/vision/records", payload)
+    _, data = _request(base_url, "GET", "/api/vision/records?limit=50")
+    rows = [r for r in data["records"] if r["record_id"] == "vision-dup"]
+    assert len(rows) == 1 and rows[0]["score"] == 0.9
+
+
+def test_voice_task_roundtrip(base_url):
+    status, _ = _request(base_url, "POST", "/api/voice/tasks", {
+        "request_id": "voice-test-1", "state": "completed",
+        "asr_text": "查看上次数据", "intent": "query_last", "message": "最近观测 #192"})
+    assert status == 201
+    _, data = _request(base_url, "GET", "/api/voice/tasks?limit=5")
+    row = [t for t in data["tasks"] if t["request_id"] == "voice-test-1"][0]
+    assert row["asr_text"] == "查看上次数据"
+
+
+def test_device_status_latest_per_device(base_url):
+    _request(base_url, "POST", "/api/device/status",
+             {"device_id": "dev-a", "payload": {"accel_z": 1}})
+    _request(base_url, "POST", "/api/device/status",
+             {"device_id": "dev-a", "payload": {"accel_z": 2}})
+    _, data = _request(base_url, "GET", "/api/device/status")
+    rows = [r for r in data["status"] if r["device_id"] == "dev-a"]
+    assert len(rows) == 1
+    assert json.loads(rows[0]["payload"])["accel_z"] == 2
+
+
+def test_meta_put_get(base_url):
+    status, _ = _request(base_url, "POST", "/api/meta/weeks", {"value": {"weeks": [{"week": 1}]}})
+    assert status == 201
+    status, data = _request(base_url, "GET", "/api/meta/weeks")
+    assert status == 200
+    assert data["value"]["weeks"][0]["week"] == 1
+
+
+def test_meta_unknown_key_404(base_url):
+    status, body = _request(base_url, "GET", "/api/meta/nope")
+    assert status == 404
+
+
+def test_command_lifecycle(base_url):
+    status, created = _request(base_url, "POST", "/api/commands",
+                               {"kind": "voice.start", "args": {}})
+    assert status == 201
+    cmd_id = created["cmd_id"]
+
+    _, pending = _request(base_url, "GET", "/api/commands/pending")
+    assert any(c["cmd_id"] == cmd_id for c in pending["commands"])
+
+    status, done = _request(base_url, "POST", f"/api/commands/{cmd_id}/result",
+                            {"ok": True, "result": {"state": "recording"}})
+    assert status == 200
+    assert done["status"] == "done"
+
+    _, after = _request(base_url, "GET", "/api/commands/pending")
+    assert all(c["cmd_id"] != cmd_id for c in after["commands"])
+
+
+def test_command_result_failure_marks_failed(base_url):
+    _, created = _request(base_url, "POST", "/api/commands", {"kind": "camera.capture"})
+    cmd_id = created["cmd_id"]
+    _request(base_url, "POST", f"/api/commands/{cmd_id}/result",
+             {"ok": False, "result": {"error": "device offline"}})
+    _, data = _request(base_url, "GET", f"/api/commands/{cmd_id}")
+    assert data["command"]["status"] == "failed"
+
+
+def test_unknown_command_id_404(base_url):
+    status, _ = _request(base_url, "GET", "/api/commands/cmd-missing")
+    assert status == 404
+
+
+def test_health_reports_hub_counters(base_url):
+    _, d = _request(base_url, "GET", "/api/health")
+    for key in ("vision_total", "voice_total", "pending_commands", "devices_total"):
+        assert key in d
