@@ -308,8 +308,14 @@ function loadOverview(){
 
 function loadLive(){
   jget('api/device/status').then(function(d){
-    var rows=d.status||[];
-    var dev=rows.filter(function(r){return r.device_id!=='pc-worker';})[0];
+    var rows=(d.status||[]).filter(function(r){return r.device_id!=='pc-worker';});
+    // 优先选带加速度的行（设备心跳与电脑辅助行都可能存在）
+    var dev=null;
+    for(var i=0;i<rows.length;i++){
+      var q={}; try{q=JSON.parse(rows[i].payload||'{}');}catch(e){}
+      if(q.accel_x!=null){dev=rows[i];break;}
+    }
+    if(!dev)dev=rows[0];
     if(!dev){hint('liveHint','开发板尚未上报状态','warn');return;}
     var p={}; try{p=JSON.parse(dev.payload||'{}');}catch(e){}
     txt('liveDev',dev.device_id);

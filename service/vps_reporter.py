@@ -256,7 +256,13 @@ class Reporter:
             # 设备自身已直报 accel/uptime；这里补充「电脑才能读到」的 help/camera，
             # 用独立 device_id 避免与设备自身状态行互相覆盖。
             aux = {"help": payload.get("help"), "camera": payload.get("camera"),
-                   "device_id": device_id, "ts": time.time()}
+                   "device_id": device_id, "ts": time.time(),
+                   # 设备自身心跳只发电量/运行信息，这里补上可读的实时数据
+                   "accel_x": payload.get("accel_x"),
+                   "accel_y": payload.get("accel_y"),
+                   "accel_z": payload.get("accel_z"),
+                   "button": payload.get("button"),
+                   "uptime_ms": payload.get("uptime_ms")}
             vps_post("/api/device/status", self.password,
                      {"device_id": device_id + "-help", "payload": aux})
         vps_post("/api/device/status", self.password,
