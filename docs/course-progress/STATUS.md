@@ -144,27 +144,26 @@ origin/main 0f154ae  ← 含 PR #8 (W07)、PR #9 (W08 vision)
 
 ## 4. 18 周状态矩阵（四维度独立）
 
-| 周 | 主题 | 研发 | 自动化测试 | 人工验收 | Git |
-|---|---|---|---|---|---|
-| W01 | 传感采集与 Web 展示 | `DEV_COMPLETE` | `PASS` | `PASS` | `MERGED` |
-| W02 | 远程采集指令与反馈 | `DEV_COMPLETE` | `PASS` | `PASS` | `MERGED` |
-| W03 | 按键与物理反馈闭环 | `DEV_COMPLETE` | `PASS` | `PASS` | `MERGED` (PR #3) |
-| W04 | 自然语言查询与采集 | `DEV_COMPLETE` | `PASS` | `PASS` | `MERGED` (PR #4) |
-| W05 | 按键说话与语音播报 | `DEV_COMPLETE` | `PASS` | `PARTIAL`（TTS 未实现，见 HV-W05-01） | `MERGED` (PR #5) |
-| W06 | 语音任务澄清与停止 | `DEV_COMPLETE` | `PASS` | `PARTIAL`（取消已验收；ASR 系统化验收缺） | `MERGED` (PR #6/#7) |
-| W07 | 按需获取环境图像 | `DEV_COMPLETE` | `PASS` | `PARTIAL`（`failed` 样例缺） | `MERGED` (PR #8) |
-| W08 | 视觉推理→可理解反馈 | `DEV_COMPLETE` | `PASS` | `PARTIAL`（W8-4/W8-5 已验收；自启动待验） | `MERGED` (PR #9) |
-| W08s | 服务自启动与导航整改 | `DEV_COMPLETE` | `PASS` | `NOT_VERIFIED` | `PUSHED` |
-| W09 | 视觉事件触发主动询问 | `DEV_COMPLETE` | `PASS` | `NOT_VERIFIED` | `PUSHED` |
-| W10 | 区分观测与当前状态 | `IN_PROGRESS` | `PARTIAL`（27 passed） | `NOT_VERIFIED` | `LOCAL_COMMITTED` |
-| W11 | 多源证据组织上下文 | `NOT_STARTED` | `NOT_RUN` | `NOT_VERIFIED` | 未创建 |
-| W12 | 用户纠错影响提醒 | `NOT_STARTED` | `NOT_RUN` | `NOT_VERIFIED` | 未创建 |
-| W13 | 目标端推理与联网服务 | `NOT_STARTED` | `NOT_RUN` | `NOT_VERIFIED` | 未创建 |
-| W14 | 断网告知与恢复补传 | `NOT_STARTED` | `NOT_RUN` | `NOT_VERIFIED` | 未创建 |
-| W15 | 重复/迟到/过期任务 | `NOT_STARTED` | `NOT_RUN` | `NOT_VERIFIED` | 未创建 |
-| W16 | 任务与运行数据检验体验 | `NOT_STARTED` | `NOT_RUN` | `NOT_VERIFIED` | 未创建 |
-| W17 | 改进与个人项目迁移 | `NOT_STARTED` | `NOT_RUN` | `NOT_VERIFIED` | 未创建 |
-| W18 | 现场验收与联合复盘 | `NOT_STARTED` | `NOT_RUN` | `NOT_VERIFIED` | 未创建 |
+| 周 | 主题 | 研发 | 自动化测试 | 人工验收 | Git | 备注 |
+|---|---|---|---|---|---|---|
+| W01 | 传感采集与 Web 展示 | `DEV_COMPLETE` | `PASS` | `PASS` | `MERGED` | PR #1/#2 |
+| W02 | 远程采集指令与反馈 | `DEV_COMPLETE` | `PASS` | `PASS` | `MERGED` | tag week02-stable |
+| W03 | 按键与物理反馈闭环 | `DEV_COMPLETE` | `PASS` | `PASS` | `MERGED` | PR #3 |
+| W04 | 自然语言查询与采集 | `DEV_COMPLETE` | `PASS` | `PASS` | `MERGED` | PR #4 |
+| W05 | 按键说话与语音播报 | `DEV_COMPLETE` | `PASS` | `PARTIAL` | `MERGED` | PR #5；TTS 未实现，见 HV-W05-01 |
+| W06 | 语音任务澄清与停止 | `DEV_COMPLETE` | `PASS` | `PARTIAL` | `MERGED` | PR #6/#7；取消已验收，ASR 系统化验收缺 |
+| W07 | 按需获取环境图像 | `DEV_COMPLETE` | `PASS` | `PARTIAL` | `MERGED` | PR #8；真实 failed 样例缺 |
+| W08 | 视觉推理→可理解反馈 | `DEV_COMPLETE` | `PASS` | `PARTIAL` | `MERGED` | PR #9；W8-4/W8-5 已验收，自启动待验 |
+| W09 | 视觉事件触发主动询问 | `DEV_COMPLETE` | `PASS` | `PARTIAL` | `PUSHED` | W09-01~04 已 PASS；W09-06/07 未验证 |
+| W10 | 区分观测与当前状态 | `DEV_COMPLETE` | `PASS` | `PARTIAL` | `LOCAL_COMMITTED` | 领域层+服务页+VPS 直报；W10 真机项待验 |
+| W11 | 多源证据组织上下文 | `DEV_COMPLETE` | `PASS` | `NOT_VERIFIED` | `LOCAL_COMMITTED` | 三层上下文 20 项单测 |
+| W12 | 用户纠错影响提醒 | `DEV_COMPLETE` | `PASS` | `PARTIAL` | `LOCAL_COMMITTED` | 五动作已验证；W12-02 前后对照未做 |
+| W13 | 目标端推理与联网服务 | `DEV_COMPLETE` | `PASS` | `NOT_VERIFIED` | `LOCAL_COMMITTED` | 能力路由 14 项单测 |
+| W14 | 断网告知与恢复补传 | `DEV_COMPLETE` | `PASS` | `PARTIAL` | `LOCAL_COMMITTED` | 队列满已验；真实断网未验 |
+| W15 | 重复/迟到/过期任务 | `DEV_COMPLETE` | `PASS` | `PARTIAL` | `LOCAL_COMMITTED` | 取消不复活已验；异常注入未做 |
+| W16 | 任务与运行数据检验体验 | `DEV_COMPLETE` | `PASS` | `NOT_VERIFIED` | `LOCAL_COMMITTED` | 指标层完成；两轮任务测试未执行 |
+| W17 | 改进与个人项目迁移 | `DEV_COMPLETE` | `PASS` | `NOT_VERIFIED` | `LOCAL_COMMITTED` | 发布索引完成；个人迁移未执行 |
+| W18 | 现场验收与联合复盘 | `DEV_COMPLETE` | `PASS` | `NOT_VERIFIED` | `LOCAL_COMMITTED` | 验收判定完成；现场未签署 |
 
 > 测试状态来源：`TEST_LOG.md` 历史记录 + 各周 `STATE.md`。**不代表本次重新执行**；W10 起每次提交前重新定向复测。
 
