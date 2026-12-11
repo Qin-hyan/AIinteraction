@@ -122,7 +122,6 @@ button:disabled{opacity:.5;cursor:not-allowed}
       <div class="actions">
         <button class="act" onclick="cmd('voice.start',{})">🎙 开始录音</button>
         <button class="act ghost" onclick="cmd('voice.stop',{})">⏹ 停止并识别</button>
-        <button class="act ghost" onclick="cmd('voice.query_last',{})">🔎 查询上次数据</button>
         <button class="act ghost" onclick="loadVoice()">🔄 刷新</button>
       </div>
       <div class="hint" id="voOut">尚未操作</div>
@@ -246,7 +245,7 @@ function ago(sec){if(sec==null)return '—';var d=Math.max(0,Math.round(Date.now
 /* ---------- command queue ---------- */
 function cmd(kind,args){
   var outId={'camera.capture':'camOut','vision.analyze_latest':'camOut',
-             'voice.start':'voOut','voice.stop':'voOut','voice.query_last':'voOut',
+             'voice.start':'voOut','voice.stop':'voOut',
              'help.confirm':'hpOut','help.cancel':'hpOut'}[kind]||null;
   if(outId)hint(outId,'已下发指令 '+kind+' …正在等待电脑执行端处理','warn');
   jpost('api/commands',{kind:kind,args:args||{}}).then(function(d){
