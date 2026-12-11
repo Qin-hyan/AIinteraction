@@ -327,60 +327,43 @@ class ObservationsService:
         return data
 
     def weeks(self) -> dict[str, Any]:
-        """18 周总览：把全部周次的状态汇总到一个接口，供单一工作台展示。
+        """18 周总览：只读**生成好的快照**，不在代码里硬编码状态。
 
-        状态取自仓库真实记录（STATUS.md / 各周 STATE.md），不虚构。
+        快照由 ``scripts/gen_course_status.py`` 从
+        ``docs/course-progress/STATUS.md`` 的矩阵解析生成，带有来源与生成时间。
+        快照缺失时明确返回 unavailable，而不是编造一份看似实时的状态。
         """
-        rows = [
-            (1, "传感数据采集与 Web 展示", "单元1", "DEV_COMPLETE", "PASS", "PASS", "MERGED", ""),
-            (2, "实现 Web 远程采集指令与反馈", "单元1", "DEV_COMPLETE", "PASS", "PASS", "MERGED", ""),
-            (3, "按键触发与物理反馈闭环", "单元1", "DEV_COMPLETE", "PASS", "PASS", "MERGED", ""),
-            (4, "用自然语言查询与请求采集", "单元2", "DEV_COMPLETE", "PASS", "PASS", "MERGED", ""),
-            (5, "接通按键说话与语音播报", "单元2", "DEV_COMPLETE", "PASS", "PARTIAL", "MERGED", "TTS 未实现"),
-            (6, "让语音任务可以澄清与停止", "单元2", "DEV_COMPLETE", "PASS", "PARTIAL", "MERGED", "ASR 系统化验收缺"),
-            (7, "按需获取一张环境图像", "单元3", "DEV_COMPLETE", "PASS", "PARTIAL", "MERGED", "failed 样例缺"),
-            (8, "把视觉推理结果变成可理解反馈", "单元3", "DEV_COMPLETE", "PASS", "PARTIAL", "MERGED", "自启动待验"),
-            (9, "用视觉事件触发一次主动询问", "单元3", "DEV_COMPLETE", "PASS", "NOT_VERIFIED", "PUSHED", ""),
-            (10, "区分传感器观测与当前状态", "单元4", "DEV_COMPLETE", "PASS", "NOT_VERIFIED", "LOCAL_COMMITTED", ""),
-            (11, "根据多源证据组织交互上下文", "单元4", "DEV_COMPLETE", "PASS", "NOT_VERIFIED", "LOCAL_COMMITTED", ""),
-            (12, "让用户纠错影响后续提醒", "单元4", "DEV_COMPLETE", "PASS", "NOT_VERIFIED", "LOCAL_COMMITTED", ""),
-            (13, "连接目标端推理与联网服务", "单元5", "DEV_COMPLETE", "PASS", "NOT_VERIFIED", "LOCAL_COMMITTED", ""),
-            (14, "断网时明确告知，恢复后正确补传", "单元5", "DEV_COMPLETE", "PASS", "NOT_VERIFIED", "LOCAL_COMMITTED", ""),
-            (15, "处理重复、迟到与过期任务", "单元5", "DEV_COMPLETE", "PASS", "NOT_VERIFIED", "LOCAL_COMMITTED", ""),
-            (16, "用任务与运行数据检验体验", "单元6", "DEV_COMPLETE", "PASS", "NOT_VERIFIED", "LOCAL_COMMITTED", "两轮测试未执行"),
-            (17, "完成改进与个人项目迁移", "单元6", "DEV_COMPLETE", "PASS", "NOT_VERIFIED", "LOCAL_COMMITTED", "迁移未执行"),
-            (18, "现场验收与联合复盘", "单元6", "DEV_COMPLETE", "PASS", "NOT_VERIFIED", "LOCAL_COMMITTED", "未签署"),
-        ]
-        now = self.now_ms()
-        live: dict[str, Any] = {
-            "observations": self.registry.describe_current_state(now),
-            "context_rule_version": None,
-        }
+        path = os.environ.get(
+            "COURSE_STATUS_JSON",
+            os.path.join(
+                os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                "docs", "course-progress", "course-status.json",
+            ),
+        )
         try:
-            from .context_assembly import ContextAssembler
+            with open(path, "r", encoding="utf-8") as fh:
+                snapshot = json.load(fh)
+        except (OSError, json.JSONDecodeError) as exc:
+            return {
+                "available": False,
+                "error": "status_snapshot_missing",
+                "detail": str(exc),
+                "hint": "运行 python scripts/gen_course_status.py 生成快照",
+                "weeks": [],
+            }
 
-            live["context_rule_version"] = ContextAssembler(self.registry).assemble(now).rule_version
-        except Exception:  # noqa: BLE001
-            pass
-
+        now = self.now_ms()
         return {
-            "total": len(rows),
-            "course_version": "V2.1",
-            "weeks": [
-                {
-                    "week": r[0],
-                    "title": r[1],
-                    "unit": r[2],
-                    "dev": r[3],
-                    "test": r[4],
-                    "human": r[5],
-                    "git": r[6],
-                    "note": r[7],
-                }
-                for r in rows
-            ],
-            "live": live,
-            "caveat": "自动测试为历史记录；人工验收多数未完成。结论 PARTIALLY_ACCEPTED。",
+            "available": True,
+            "total": snapshot.get("total", len(snapshot.get("weeks", []))),
+            "course_version": snapshot.get("course_version"),
+            "source": snapshot.get("source"),
+            "provenance": snapshot.get("provenance"),
+            "generated_at": snapshot.get("generated_at"),
+            "git_head": snapshot.get("git_head"),
+            "caveat": snapshot.get("caveat"),
+            "weeks": snapshot.get("weeks", []),
+            "now_ms": now,
         }
 
     # ---- Week 12/14/15 可操作能力（供单一工作台调用） ----

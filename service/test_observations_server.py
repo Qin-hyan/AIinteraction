@@ -449,11 +449,16 @@ def test_weeks_route_lists_all_18(running_server):
     assert "PARTIALLY_ACCEPTED" in data["caveat"]
 
 
-def test_weeks_route_includes_live_observation_state(running_server):
+def test_weeks_route_reports_snapshot_provenance(running_server):
+    """18 周总览来自生成快照，必须带来源与生成时间，不得伪装成运行时测量。"""
     base, _ = running_server
     _, data, _ = get_json(base + "/api/weeks")
-    assert "position_available" in data["live"]["observations"]
-    assert data["live"]["observations"]["position_available"] is False
+    assert data["available"] is True
+    assert data["source"].endswith("STATUS.md")
+    assert data["generated_at"]
+    assert "不是运行时测量" in data["provenance"]
+    for w in data["weeks"]:
+        assert set(w) >= {"week", "title", "dev", "test", "human", "git"}
 
 
 def test_private_lan_origin_is_allowed():

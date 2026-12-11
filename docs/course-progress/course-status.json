@@ -1,0 +1,173 @@
+{
+  "course_version": "V2.1",
+  "source": "docs/course-progress/STATUS.md",
+  "provenance": "由 STATUS.md 的人工维护矩阵解析生成；不是运行时测量值",
+  "generated_at": "2026-12-11T02:55:29+00:00",
+  "git_head": "b6277c9",
+  "total": 18,
+  "weeks": [
+    {
+      "week": 1,
+      "title": "传感采集与 Web 展示",
+      "dev": "DEV_COMPLETE",
+      "test": "PASS",
+      "human": "PASS",
+      "git": "MERGED",
+      "note": "PR #1/#2"
+    },
+    {
+      "week": 2,
+      "title": "远程采集指令与反馈",
+      "dev": "DEV_COMPLETE",
+      "test": "PASS",
+      "human": "PASS",
+      "git": "MERGED",
+      "note": "tag week02-stable"
+    },
+    {
+      "week": 3,
+      "title": "按键与物理反馈闭环",
+      "dev": "DEV_COMPLETE",
+      "test": "PASS",
+      "human": "PASS",
+      "git": "MERGED",
+      "note": "PR #3"
+    },
+    {
+      "week": 4,
+      "title": "自然语言查询与采集",
+      "dev": "DEV_COMPLETE",
+      "test": "PASS",
+      "human": "PASS",
+      "git": "MERGED",
+      "note": "PR #4"
+    },
+    {
+      "week": 5,
+      "title": "按键说话与语音播报",
+      "dev": "DEV_COMPLETE",
+      "test": "PASS",
+      "human": "PARTIAL",
+      "git": "MERGED",
+      "note": "PR #5；TTS 未实现，见 HV-W05-01"
+    },
+    {
+      "week": 6,
+      "title": "语音任务澄清与停止",
+      "dev": "DEV_COMPLETE",
+      "test": "PASS",
+      "human": "PARTIAL",
+      "git": "MERGED",
+      "note": "PR #6/#7；取消已验收，ASR 系统化验收缺"
+    },
+    {
+      "week": 7,
+      "title": "按需获取环境图像",
+      "dev": "DEV_COMPLETE",
+      "test": "PASS",
+      "human": "PARTIAL",
+      "git": "MERGED",
+      "note": "PR #8；真实 failed 样例缺"
+    },
+    {
+      "week": 8,
+      "title": "视觉推理→可理解反馈",
+      "dev": "DEV_COMPLETE",
+      "test": "PASS",
+      "human": "PARTIAL",
+      "git": "MERGED",
+      "note": "PR #9；W8-4/W8-5 已验收，自启动待验"
+    },
+    {
+      "week": 9,
+      "title": "视觉事件触发主动询问",
+      "dev": "DEV_COMPLETE",
+      "test": "PASS",
+      "human": "PARTIAL",
+      "git": "PUSHED",
+      "note": "W09-01~04 已 PASS；W09-06/07 未验证"
+    },
+    {
+      "week": 10,
+      "title": "区分观测与当前状态",
+      "dev": "DEV_COMPLETE",
+      "test": "PASS",
+      "human": "PARTIAL",
+      "git": "LOCAL_COMMITTED",
+      "note": "领域层+服务页+VPS 直报；W10 真机项待验"
+    },
+    {
+      "week": 11,
+      "title": "多源证据组织上下文",
+      "dev": "DEV_COMPLETE",
+      "test": "PASS",
+      "human": "NOT_VERIFIED",
+      "git": "LOCAL_COMMITTED",
+      "note": "三层上下文 20 项单测"
+    },
+    {
+      "week": 12,
+      "title": "用户纠错影响提醒",
+      "dev": "DEV_COMPLETE",
+      "test": "PASS",
+      "human": "PARTIAL",
+      "git": "LOCAL_COMMITTED",
+      "note": "五动作已验证；W12-02 前后对照未做"
+    },
+    {
+      "week": 13,
+      "title": "目标端推理与联网服务",
+      "dev": "DEV_COMPLETE",
+      "test": "PASS",
+      "human": "NOT_VERIFIED",
+      "git": "LOCAL_COMMITTED",
+      "note": "能力路由 14 项单测"
+    },
+    {
+      "week": 14,
+      "title": "断网告知与恢复补传",
+      "dev": "DEV_COMPLETE",
+      "test": "PASS",
+      "human": "PARTIAL",
+      "git": "LOCAL_COMMITTED",
+      "note": "队列满已验；真实断网未验"
+    },
+    {
+      "week": 15,
+      "title": "重复/迟到/过期任务",
+      "dev": "DEV_COMPLETE",
+      "test": "PASS",
+      "human": "PARTIAL",
+      "git": "LOCAL_COMMITTED",
+      "note": "取消不复活已验；异常注入未做"
+    },
+    {
+      "week": 16,
+      "title": "任务与运行数据检验体验",
+      "dev": "DEV_COMPLETE",
+      "test": "PASS",
+      "human": "NOT_VERIFIED",
+      "git": "LOCAL_COMMITTED",
+      "note": "指标层完成；两轮任务测试未执行"
+    },
+    {
+      "week": 17,
+      "title": "改进与个人项目迁移",
+      "dev": "DEV_COMPLETE",
+      "test": "PASS",
+      "human": "NOT_VERIFIED",
+      "git": "LOCAL_COMMITTED",
+      "note": "发布索引完成；个人迁移未执行"
+    },
+    {
+      "week": 18,
+      "title": "现场验收与联合复盘",
+      "dev": "DEV_COMPLETE",
+      "test": "PASS",
+      "human": "NOT_VERIFIED",
+      "git": "LOCAL_COMMITTED",
+      "note": "验收判定完成；现场未签署"
+    }
+  ],
+  "caveat": "测试为历史记录；人工验收多数未完成。课程结论 PARTIALLY_ACCEPTED。"
+}
