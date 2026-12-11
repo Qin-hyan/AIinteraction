@@ -377,7 +377,7 @@ function loadWeeks(){
       h+='<td>'+esc(w.dev)+'</td><td>'+esc(w.test)+'</td><td>'+esc(w.human)+'</td><td>'+esc(w.git)+'</td>';
       h+='<td class="sub">'+esc(w.note||'')+'</td></tr>';
     });b.innerHTML=h||'<tr><td colspan="7" class="sub">尚无快照</td></tr>';
-    txt('wkNote',v.caveat||'');
+    txt('wkNote',(v.caveat||'')+' ｜ 来源 '+(v.source||'—')+' · 生成于 '+(v.generated_at||'—')+' · git '+(v.git_head||'—'));
   }).catch(function(){$('wkBody').innerHTML='<tr><td colspan="7" class="sub">电脑执行端尚未上报 18 周快照</td></tr>';});
 }
 
